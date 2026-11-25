@@ -28,6 +28,9 @@ def main():
     ap.add_argument("--launches", type=int, default=20)
     ap.add_argument("--horizon", type=int, default=600)
     ap.add_argument("--hold-steps", type=int, default=10, help="consecutive slow-in-circle steps for 'held'")
+    ap.add_argument("--run-config", default=None,
+                    help="train_jg0 config whose sim_overrides / action_latency define the eval env (default: the "
+                         "unchanged new sim with 2-step latency, as before)")
     a = ap.parse_args()
 
     import jax.numpy as jnp
@@ -39,10 +42,18 @@ def main():
     lattice = np.asarray(lattice_goals(5, 7), np.float32)
     items = [(g, 900_000 + l) for l in range(a.launches) for g in lattice]
     cfg = load_sim_config(max_timesteps=7000)
+    latency, sim_overrides = 2, {}
+    if a.run_config:
+        import yaml
+
+        run_cfg = yaml.safe_load(Path(a.run_config).read_text())
+        latency, sim_overrides = int(run_cfg.get("action_latency", 2)), dict(run_cfg.get("sim_overrides") or {})
+    for k, v in sim_overrides.items():
+        cfg["simulator_params"][k] = v
     n = len(items)
     envs, obs = [], []
     for _, sd in items:
-        e = make_env(dict(cfg, max_timesteps=a.horizon + 1), sd, 2)
+        e = make_env(dict(cfg, max_timesteps=a.horizon + 1), sd, latency)
         o, _ = e.reset(seed=sd)
         envs.append(e)
         obs.append(o)
@@ -86,6 +97,7 @@ def main():
 
     hit = min_d < RADIUS
     res = dict(policy=a.policy, episodes=n, launches=a.launches, horizon=a.horizon,
+               action_latency=latency, sim_overrides=sim_overrides,
                hit10=ms(hit), hit5=ms(min_d < 0.05), stop=ms(best_run >= 1),
                held=ms(best_run >= a.hold_steps), hold_steps=a.hold_steps,
                min_dist=ms(min_d), ep_steps=ms(steps), dropped=ms(dropped), survived_full=ms(steps >= a.horizon),

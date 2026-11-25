@@ -16,6 +16,8 @@ jg0.py is imported as a library; this file is only the harness around it, follow
     process on the first GPU and heads 2-3 in one on the second. Both processes hold the same replay and use the
     same sampling key, so they draw identical batches: the math is that of one 4-head jg0 Learner. The acting copy
     (all 4 heads) is refreshed from them after every training phase.
+    One GPU (``--gpus 0``, e.g. a Vista GH200 node): a single learner process holds all heads (same math; an H100
+    does the 4-head update in 4.5 ms vs 6.6 ms for the 2 x RTX 6000 split).
   * State = the 30-dim history obs + the last action (scripts/goal_conditioned_rl/crl_env.policy_state); goal view
     = the true Box2D puck (x, y, vx, vy) (crl_env.puck_goal). Sim = crl_env defaults (new sim + 2-step action
     latency; puck noise / occlusion / lag on).
@@ -24,6 +26,7 @@ jg0.py is imported as a library; this file is only the harness around it, follow
 
 Run (the JAX venv):  .venv-jax/bin/python -m scripts.goal_conditioned_rl.train_jg0 \
     --config configs/crl/juggle_jg0_best.yaml --seed 0 --gpus 0,1
+Vista gh node (one GPU): --gpus 0; Slurm ablations: scripts/goal_conditioned_rl/slurm/submit_jg0_ablations.sh
 """
 
 from __future__ import annotations
@@ -357,7 +360,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", required=True)
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--gpus", default="0,1", help="two GPU ids: learner A (heads 0-1, also acting), learner B")
+    p.add_argument("--gpus", default="0,1", help="two GPU ids: learner A (heads 0-1, also acting), learner B; "
+                                                 "or one id: one learner with all heads, acting on the same GPU")
     p.add_argument("--run-dir", default=None)
     p.add_argument("--resume", action="store_true", help="continue from <run-dir>/latest_*")
     p.add_argument("--total-steps", type=int, default=None)
@@ -367,10 +371,11 @@ def main():
     total = int(a.total_steps or cfg["total_steps"])
     lanes, round_steps = int(cfg["lanes"]), int(cfg["round_steps"])
     upr, chunk = int(cfg["updates_per_round"]), int(cfg.get("update_chunk", 128))
+    assert upr % chunk == 0, f"updates_per_round {upr} must be a multiple of update_chunk {chunk}"
     cfg_overrides = dict(cfg.get("jg0_overrides", {}) or {})
     cfg_overrides.setdefault("ensemble_collection_lanes", lanes)
     gpus = [g.strip() for g in a.gpus.split(",")]
-    assert len(gpus) == 2
+    assert len(gpus) in (1, 2), "--gpus takes one or two GPU ids"
     run = Path(a.run_dir or f"runs/crl/{cfg['name']}_s{a.seed}")
     run.mkdir(parents=True, exist_ok=True)
     shutil.copy(a.config, run / "config.yaml")
@@ -387,7 +392,8 @@ def main():
     heads = int(cfg_overrides.get("ensemble_heads", 4))
     half = heads // 2
     learners = []
-    for gpu, hs in ((gpus[0], (0, half)), (gpus[1], (half, heads))):
+    slices = ((gpus[0], (0, half)), (gpus[1], (half, heads))) if len(gpus) == 2 else ((gpus[0], (0, heads)),)
+    for gpu, hs in slices:
         c1, c2 = ctx.Pipe()
         pr = ctx.Process(target=learner_proc, args=(c2, gpu, hs, a.seed, cfg_overrides, int(cfg["replay_size"]),
                                                      int(cfg["batch_size"]), float(cfg["gamma"]), chunk), daemon=True)
@@ -413,7 +419,7 @@ def main():
         for c, _ in learners:
             c.send(("params", None))
         parts = [c.recv() for c, _ in learners]
-        params = jax.tree_util.tree_map(lambda x, y: np.concatenate([x, y], 0), parts[0], parts[1])
+        params = jax.tree_util.tree_map(lambda *xs: np.concatenate(xs, 0), *parts)
         return actor.replace(heads=actor.heads.replace(params=jax.device_put(params, jax.devices()[0])))
 
     pool = EnvPool(int(cfg.get("env_workers", 48)), lanes, a.seed, cfg.get("sim_overrides"),

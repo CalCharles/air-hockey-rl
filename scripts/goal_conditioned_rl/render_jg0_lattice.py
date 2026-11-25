@@ -32,6 +32,9 @@ def main():
     ap.add_argument("--horizon", type=int, default=600)
     ap.add_argument("--width", type=int, default=360)
     ap.add_argument("--trail", type=int, default=60, help="trail length in steps")
+    ap.add_argument("--run-config", default=None,
+                    help="train_jg0 config whose sim_overrides / action_latency define the env (default: the "
+                         "unchanged new sim with 2-step latency, as before)")
     a = ap.parse_args()
 
     import jax.numpy as jnp
@@ -45,9 +48,17 @@ def main():
     goals = np.asarray(lattice_goals(5, 7), np.float32)
     n, seed = len(goals), 900_000 + a.launch
     cfg = load_sim_config(max_timesteps=7000)
+    latency, sim_overrides = 2, {}
+    if a.run_config:
+        import yaml
+
+        run_cfg = yaml.safe_load(Path(a.run_config).read_text())
+        latency, sim_overrides = int(run_cfg.get("action_latency", 2)), dict(run_cfg.get("sim_overrides") or {})
+    for k, v in sim_overrides.items():
+        cfg["simulator_params"][k] = v
     envs, obs = [], []
     for _ in range(n):
-        e = make_env(dict(cfg, max_timesteps=a.horizon + 1), seed, 2)
+        e = make_env(dict(cfg, max_timesteps=a.horizon + 1), seed, latency)
         o, _ = e.reset(seed=seed)
         envs.append(e)
         obs.append(o)
