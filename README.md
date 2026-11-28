@@ -8,7 +8,7 @@ Project context for agents and humans: [`CLAUDE.md`](CLAUDE.md). Formal document
 
 ## Repo layout
 
-Documentation and logbooks: [working reference](docs/README.md), [experiment logbook](notes/scratch/experiments/INDEX.md), and [agent logbook](notes/docs/agent-logbook.md).
+Documentation and logbooks: [working reference](docs/README.md), [experiment logbook](docs/experiment_logbook.md), and [agent logbook](docs/agent_logbook.md). Logbook rules for agents: [`AGENTS.md`](AGENTS.md).
 
 ```
 airhockey/             — Box2D + real-UR5 env package; tasks registered in __init__.py

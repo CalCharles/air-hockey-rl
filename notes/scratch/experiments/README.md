@@ -1,3 +1,5 @@
+> **Frozen since 2026-11-27.** New experiments are recorded in [`docs/experiment_logbook.md`](../../../docs/experiment_logbook.md), with detailed write-ups in `docs/experiments/`; see [`AGENTS.md`](../../../AGENTS.md). The dated files here are backfilled as E001–E066. They stay as the historical record and are not edited; corrections go into new logbook entries. The convention below describes how these files were written.
+
 # Experiment notes — additive-file convention
 
 **Read this before writing any experiment notes or follow-ups.**

@@ -1,3 +1,5 @@
+> **Frozen since 2026-11-27.** Superseded by [`docs/experiment_logbook.md`](../../../docs/experiment_logbook.md), where every file below has an entry (E001–E066). Do not add lines here.
+
 # Experiment index
 
 Append-only roll-up of the experiment files in this directory. One

@@ -32,7 +32,7 @@ The newest-frame report found strong sensitivity to puck-only lag across five po
 
 The user explicitly requested these reference files under `docs/`; existing repository guidance normally places formal documentation in `notes/docs/`. Keep these notes compact and cross-link detailed sources instead of duplicating research logs.
 
-New experiment writeups follow [`notes/scratch/experiments/README.md`](../notes/scratch/experiments/README.md): new dated files and additive index updates. Older long logs are historical references. This onboarding task did not run an experiment.
+Since 2026-11-27, experiments and agent tasks are recorded in the [experiment logbook](experiment_logbook.md) and the [agent logbook](agent_logbook.md), following [`AGENTS.md`](../AGENTS.md). The dated files in `notes/scratch/experiments/` and the older long logs are frozen historical references. This onboarding task did not run an experiment.
 
 Real hardware operation is a separate task. Before touching robot control, read the [hardware overview](../notes/docs/environments/real-world/overview.md), [protective-stop history](../notes/docs/environments/real-world/protective-stops.md), and [known issues](../notes/docs/known-issues.md). The documented clamping coverage gap concerns force-mode timeout during reset/idle periods; inspect current control code before assuming a historical issue is fixed. Existing e-stops, protective stops, and smooth-motion constraints matter when changing the control path.
 

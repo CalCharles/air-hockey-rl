@@ -154,7 +154,7 @@ promote by hand once trusted.
    --out sysid/puck_dynamics/results/<name>_seed1 --seed 1` (and `fit_walls.py` likewise). The
    optimum should move little.
 7. **Promote** the values from `results/<name>/sim_config_fitted.yaml` into `configs/new_juggle/` by
-   hand, and write the dated experiment note (`notes/scratch/experiments/README.md`).
+   hand, and record the experiment in `docs/experiment_logbook.md` (rules in `AGENTS.md`).
 
 ## General knobs
 

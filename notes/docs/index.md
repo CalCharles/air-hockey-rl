@@ -20,10 +20,11 @@ Formal docs for the air-hockey TD3 stack — sim and real robot. Active code pat
 | **Training** | [`training/`](training/) | TD3 architecture, configs, runtime behavior, recipes, ablations |
 | **Exploration** | [`exploration/`](exploration/) | TD3 primitive exploration knobs |
 
-## Logbooks (intentionally short-lived)
+## Logbooks
 
-- [Experiment logbook](../scratch/experiments/INDEX.md) — dated experiment writeups and outcomes.
-- [Agent logbook](agent-logbook.md) — agent actions, verification, and handoffs.
+- [Experiment logbook](../../docs/experiment_logbook.md): experiments run or analyzed, newest first (`E###`).
+- [Agent logbook](../../docs/agent_logbook.md): substantive agent tasks, verification and handoffs (`A###`).
+- Rules: [`AGENTS.md`](../../AGENTS.md). The dated write-ups in [`../scratch/experiments/`](../scratch/experiments/README.md) are frozen history (E001–E066).
 
 - [`recent-commands.md`](recent-commands.md) — append-only training-command log; newest at top.
 - [`known-issues.md`](known-issues.md) — open bugs and applied workarounds.

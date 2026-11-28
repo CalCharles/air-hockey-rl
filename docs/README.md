@@ -1,6 +1,6 @@
 # Repository reference
 
-Logbooks: [experiments](../notes/scratch/experiments/INDEX.md) ([entry convention](../notes/scratch/experiments/README.md)) · [agent work and handoffs](../notes/docs/agent-logbook.md).
+Logbooks: [experiment logbook](experiment_logbook.md) · [agent logbook](agent_logbook.md) · [maintenance rules](../AGENTS.md). Detailed experiment write-ups go in [`experiments/`](experiments/); the dated files in `notes/scratch/experiments/` are frozen history (E001–E066).
 
 Last inspected: 2026-10-21. These are compact working notes for future coding sessions, created at the user's request. The existing detailed documentation remains in [`notes/docs/`](../notes/docs/index.md); this directory does not replace it.
 
