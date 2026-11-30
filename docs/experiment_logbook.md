@@ -19,6 +19,7 @@ Experiments run or analyzed in this repository, newest first. Each entry opens w
 
 ## Table of contents
 
+- [E068 — Compiling the FB update speeds training 2.4× with no algorithmic change](#e068)
 - [E067 — Online FB from scratch to 50M steps on the UT A40 cluster](#e067) (failed on home quota, relaunched 2026-11-28, paused 2026-11-30 at about 28–29.5M)
 - [E066 — Rendered 300k-inference GIFs and resumed both 50M trainers](#e066)
 - [E065 — Controlled comparison of rewards with 10k and 300k inference samples](#e065)
@@ -86,6 +87,60 @@ Experiments run or analyzed in this repository, newest first. Each entry opens w
 - [E003 — Post-Polyak-fix rerun: which v25–v30 paddle50 residual findings survive a working bootstrap?](#e003)
 - [E002 — Zero-shot sim-to-real ablation sweep (paper §Ablations:zeroshot)](#e002)
 - [E001 — Retrain hist2_motion0 on the latest collision-randomization sim](#e001)
+
+<a id="e068"></a>
+
+## E068 — 2026-11-30 13:35:00 −06:00 — Compiling the FB update speeds training 2.4× with no algorithmic change
+
+Running the unchanged FB update through `torch.compile` (`compile_update: true`) raised throughput on an A40 from 171 to about 407 steps/s per run with two runs per GPU, and from 294 to 551 with one. The bottleneck was the GPU update, not the simulator.
+
+**Question:** The from-scratch runs of [E067](#e067) were taking about 3.4 days to reach 50M steps. Can they be sped up without changing the algorithm: a different torch backend or compilation, a faster simulator, or parallelism?
+
+**Timing and status:** 2026-11-30, about 12:50–13:30 −06:00, on the interactive A40 (allocation 134483, slurm-node-005). **Completed.** The training runs themselves were paused for this study ([E067](#e067)).
+
+**Setup:**
+
+- **Component profile.** `fb_scratch_full_50M.yaml` per environment step, with the CUDA-graph update: `env.step` 0.32 ms, CPU actor 0.24 ms, all collection 0.62 ms, **graph-replayed update 2.77 ms**.
+- **Kernel count.** One update launches 465 small kernels, and **43 % of its GPU time is the three fused-Adam steps** (`_fused_adam_`, about 0.42 ms each for 87k–351k parameters). On this A40 that kernel costs a flat ~0.9 ms per eager call whatever the tensor size.
+- **Why two runs per GPU were slow.** Two runs per GPU saturate the GPU (2 × 2.8 ms per step), which is why the cluster ran at about 167 steps/s. The earlier "3 % GPU utilization" reading in [A023](agent_logbook.md#a023) was taken during random-action warmup.
+- **Update time per variant**, inside the CUDA graph, on the real 29.25M checkpoint with its 1M replay buffer:
+
+  | Variant | ms per update |
+  |---|---|
+  | fused Adam (current) | 2.77 |
+  | foreach Adam | 2.06 |
+  | `torch.compile` of the Adam step only | 1.75 |
+  | compiled modules only (`max-autotune-no-cudagraphs`, fused Adam kept) | 2.31 |
+  | **compiled modules + compiled Adam** | **1.16** |
+
+  Compiling the whole update in one `torch.compile` call failed: one Inductor pattern-matcher error, then "CUDAGeneratorImpl::current_seed during CUDA graph capture".
+- **End-to-end benchmark.** Resumed the real checkpoints (`full_s0` at 29.25M, `current_s0` at 28.25M) for 300 s per configuration, without W&B. Steady-state rate taken from the second half of the log rows, so compile time is excluded.
+
+**Results:**
+
+| Configuration | Eager (fused Adam) | `compile_update: true` | Speed-up |
+|---|---|---|---|
+| 1 run per GPU | 294 steps/s | 551 steps/s | 1.9× |
+| 2 runs per GPU, per run | 171 steps/s | 409 / 404 steps/s | 2.4× |
+| 2 runs per GPU, GPU total | 342 steps/s | 813 steps/s | 2.4× |
+
+![Steady-state steps per second per run on one A40, eager vs compiled update, with one and two runs per GPU](assets/experiments/E068/throughput.png)
+
+The plot shows per-run throughput for each configuration. The compiled update more than doubles throughput when two runs share a GPU, the current cluster setup.
+
+**Interpretation and limits:**
+
+- **Same algorithm.** Losses, optimizers, hyperparameters, the CUDA-graph structure and the 64-step collection blocks are unchanged. Numerics differ at float-rounding level: the first five FB losses agree to 4–5 significant figures, and the new unit test matches eager parameters to `atol 1e-4` after 3 updates. Random ops inside compiled modules draw from Inductor's RNG stream, so runs are not bit-reproducible against the eager path. Over the 300 s benchmark windows, FB losses stayed in the same range for both paths (about 125–245). That is a sanity check, not a learning-curve comparison.
+- **Pitfall, fixed in code.** A checkpoint written by the fused path restores `fused=True` into the Adam param groups. The first end-to-end compiled run therefore got only 337 / 205 steps/s. `FastFBUpdate(compile=True)` now clears the flag, and a test covers it.
+- **Simulator.** Its cost is spread across small Python and numpy calls, with no single hotspot. At 0.32 ms of the 1.8 ms step, a rewrite would save at most about 15 %, and would mean editing `airhockey/`, which is kept unchanged.
+- **Not tried, because they change the algorithm or the data stream:**
+  - Overlapping collection with the GPU update would add a block of actor staleness.
+  - Several environments per run would change the data distribution.
+- **Compile cost.** About 15–80 s per (re)start, and needs Triton.
+
+**Artifacts and reproduction:** Code in `scripts/fb/fast_update.py` (`compile=`) and the trainer flag `--compile-update`. Test `test_compiled_graph_update_matches_eager` in `scripts/fb/tests/test_fast_training.py`. Benchmark scripts are kept in the session scratchpad only and are not versioned. The method is in [`fb-ut-slurm.md`](../notes/docs/training/fb-ut-slurm.md#speed).
+
+**Related task:** [A025](agent_logbook.md#a025).
 
 <a id="e067"></a>
 

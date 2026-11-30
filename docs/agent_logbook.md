@@ -13,6 +13,7 @@ Substantive agent tasks in this repository, newest first: what was asked, what w
 
 ## Table of contents
 
+- [A025 — Pause the FB runs and speed up the FB update without algorithmic changes](#a025)
 - [A024 — Recover the FB runs from the home-quota failure and record cluster quotas](#a024)
 - [A023 — Launch FB from-scratch training on the UT A40 cluster](#a023)
 - [A022 — Adopt the research-logbook conventions](#a022)
@@ -37,6 +38,35 @@ Substantive agent tasks in this repository, newest first: what was asked, what w
 - [A003 — Sustained and clean juggling experiments (reconstructed)](#a003)
 - [A002 — Sim2real gap diagnosis: camera lag and fine-tuning (reconstructed)](#a002)
 - [A001 — Real-rollout gap sources and occlusion map (reconstructed)](#a001)
+
+<a id="a025"></a>
+
+## A025 — 2026-11-30 13:35:00 −06:00 — Pause the FB runs and speed up the FB update without algorithmic changes
+
+Claude Code paused the six FB runs, fixed the sbatch signal bug that cost them their pause checkpoints, and made the FB update 2.4× faster by compiling it with `torch.compile` (opt-in flag).
+
+**Scope:** "Pause training, it's taking too long." Then: speed up training "making no algorithmic changes": a different torch backend or compile, a faster simulator, or parallelism; "let's explore what is possible."
+
+**Work and decisions:**
+
+- **Pause.** Cancelled continuations 135242 and 135243, then sent `scancel --signal=TERM --full 135241`. The runs were killed without saving, because the wrapper subshell, not the trainer, received the signal. Fixed `fb_array.sbatch` (`exec` the trainer), tested the path locally with a stub trainer, and documented how to pause. Details in [E067](experiment_logbook.md#e067).
+- **Profiling.** The GPU update takes about 80 % of each step, and fused Adam takes 43 % of the update. The simulator is a minor share. Details in [E068](experiment_logbook.md#e068).
+- **Change.** `FastFBUpdate(compile=True)` and `--compile-update` (default off):
+  - the five network modules go through Inductor `max-autotune-no-cudagraphs`;
+  - each `Adam.step` goes through `torch.compile`, with `fused` and `foreach` cleared;
+  - the modules are compiled only for CUDA-graph capture and set back to eager afterwards, so evaluation, reward inference and export are unchanged.
+- **Rejected.**
+  - Whole-update compile (fails during graph capture).
+  - Async collection and vectorized environments (they change the algorithm).
+  - Simulator rewrite (small gain, and touches `airhockey/`).
+
+**Deliverables:** The code, the test `test_compiled_graph_update_matches_eager`, [E068](experiment_logbook.md#e068) with its plot, and a speed section in [`fb-ut-slurm.md`](../notes/docs/training/fb-ut-slurm.md#speed). pytest was installed into `.venv`.
+
+**Validation:** `pytest scripts/fb/tests`: 30 passed. An 8k-step end-to-end trainer run with `--compile-update` completed two evaluations, two checkpoints and the policy exports. The 300 s resume benchmarks are in E068.
+
+**Unresolved work:** The runs are paused at 27.75M–29.5M steps. About 21M steps remain per run: roughly 14.5 h at 2 runs per GPU compiled (3 GPUs), or 10.6 h at 1 run per GPU (6 GPUs). They need a resubmit with `compile_update: true` added to the bundle's config snapshots, which waits on the user's go-ahead. The compiled runs are not bit-identical to the eager path.
+
+**Related experiment:** [E068](experiment_logbook.md#e068), [E067](experiment_logbook.md#e067).
 
 <a id="a024"></a>
 

@@ -130,3 +130,31 @@ def test_allocation_stop_saves_replay(tmp_path):
     assert (checkpoint/'continuation.pt').exists()
     _,replay,_,_=load_training(checkpoint,paused)
     assert len(replay)==12
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(),reason='CUDA required')
+@pytest.mark.parametrize('mode',['full','current'])
+def test_compiled_graph_update_matches_eager(mode):
+    # compile=True: same update, kernels fused by torch.compile. Optimizer state
+    # restored from a fused-Adam checkpoint must not keep fused=True.
+    torch.set_num_threads(1)
+    torch.set_float32_matmul_precision('highest')
+    cfg=Args(device='cuda',backward_input=mode,batch_size=8,z_dim=8,hidden_dim=32,backward_hidden_dim=32,actor_std=0)
+    eager=create_agent(cfg,32,2); compiled=create_agent(cfg,32,2)
+    compiled._model.load_state_dict(eager._model.state_dict())
+    for opt in (compiled.forward_optimizer,compiled.backward_optimizer,compiled.actor_optimizer):
+        for group in opt.param_groups: group['fused']=True
+    replay=DictBuffer(16,device='cuda'); replay.extend(sample_data())
+    batch=replay.sample(8)
+    z=eager._model.sample_z(8,device='cuda')
+    eager.sample_mixed_z=lambda **kwargs:z
+    compiled.sample_mixed_z=lambda **kwargs:z
+    a=FastFBUpdate(eager,replay,use_graph=False)
+    b=FastFBUpdate(compiled,replay,use_graph=True,compile=True)
+    assert all(not g['fused'] for opt in b.optimizers for g in opt.param_groups)
+    a.sample=lambda:batch; b.sample=lambda:batch
+    a.update(3); b.update(3); torch.cuda.synchronize()
+    for k,v in eager._model.state_dict().items():
+        torch.testing.assert_close(compiled._model.state_dict()[k],v,atol=1e-4,rtol=1e-3)
+    # Modules are back to eager after capture (evaluation and export use them directly).
+    assert all(getattr(compiled._model,n)._compiled_call_impl is None for n in FastFBUpdate.COMPILED_MODULES)

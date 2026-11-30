@@ -32,6 +32,7 @@ class FastArgs(Args):
     resume_latest: bool = False
     collect_steps: int = 64
     use_graph: bool = True
+    compile_update: bool = False  # torch.compile the update (same math); see fast_update.py
     matmul_precision: str = 'high'
     eval_every_steps: int = 250_000
     checkpoint_every_steps: int = 250_000
@@ -176,7 +177,7 @@ def _train_locked(args):
                 # boundary itself is included, matching the original trainer.
                 eligible=max(0,step-max(step-count,learning_after-1))
                 if eligible and len(replay)>=args.batch_size:
-                    if update is None: update=FastFBUpdate(agent,replay,use_graph=args.use_graph)
+                    if update is None: update=FastFBUpdate(agent,replay,use_graph=args.use_graph,compile=args.compile_update)
                     n_updates=eligible*args.updates_per_step
                     metrics=update.update(n_updates); updates+=n_updates
                     values=torch.stack([v.detach().mean() for v in metrics.values()])

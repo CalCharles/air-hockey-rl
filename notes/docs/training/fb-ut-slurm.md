@@ -59,6 +59,10 @@ The pilot ran two from-scratch runs (full + current, 30k steps) side by side on 
 
 The runs are CPU-bound, so two per GPU with 4 CPUs and 16 GB per array task is the default. 50M steps at about 167 steps/s is about 83 h, more than the 72 h limit, so each run needs one continuation of about 12 h. More runs per GPU would probably scale, since the GPU is nearly idle, but that is not measured yet: pilot R = 3 or 4 before relying on it. Re-measure with `job_efficiency.sh <jobid>` from the skill once a run has filled its 1M replay buffer.
 
+## Speed
+
+Set `compile_update: true` in the trainer config, or pass `--compile-update`, to run the same FB update through `torch.compile`: Inductor-fused network modules and a compiled Adam step, captured in the existing CUDA graph. On an A40 this measured 2.8 → 1.16 ms per update and 171 → about 407 steps/s per run at two runs per GPU, or 551 steps/s alone ([E068](../../../docs/experiment_logbook.md#e068)). The algorithm is unchanged; the numerics are not bit-identical to the eager path. Compilation adds about 15–80 s per (re)start. Without compile, two runs per GPU saturate the GPU: the update, not the simulator, is the bottleneck.
+
 ## Pausing
 
 Cancel the queued continuations first, so that `afterany` does not restart the runs, then signal the batch shell only:
