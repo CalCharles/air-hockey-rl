@@ -55,11 +55,11 @@ Claude Code collected juggle, touch and reach rollouts from all six paused FB ru
 - **Versioned.** Four clips are in the repo under `docs/assets/experiments/E067/`.
 - **Durable copies.** All 36 clips, plus `meta.json` with the per-run evaluation scores, are in the bundle under `rollouts_at_pause/`. The speed-study scripts and results from [A025](#a025) are in the bundle under `speed_study_20261130/`, because the scratchpad is node-local.
 
-**Deliverables:** The [E067](experiment_logbook.md#e067) status update with the scores table and clips, pushed to `origin/fb`. A private artifact page with all 36 clips.
+**Deliverables:** The [E067](experiment_logbook.md#e067) status update with the scores table and clips, pushed to `origin/fb`. A private artifact page with all 36 clips and their scores: <https://claude.ai/artifact/AFgDHooQAd4WdKtMFgdnQg>. It is visible only to the owner unless shared.
 
 **Validation:** The logbook link check passed.
 
-**Unresolved work:** The runs are still paused. Resuming with `compile_update: true` ([E068](experiment_logbook.md#e068)) waits on the user's choice of 3 or 6 GPUs. The `slurm-cluster/` skill edit in `../agent-skills` is not committed.
+**Unresolved work:** The runs are still paused. Resuming with `compile_update: true` ([E068](experiment_logbook.md#e068)) waits on the user's choice of 3 or 6 GPUs. (Correction: the user committed the `slurm-cluster/` skill edit in `../agent-skills` themselves, as `08d5ffe`.)
 
 **Related experiment:** [E067](experiment_logbook.md#e067).
 
