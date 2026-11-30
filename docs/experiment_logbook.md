@@ -95,6 +95,19 @@ Six from-scratch online FB runs (full and current-observation backward model × 
 
 > **Status update 2026-11-28 10:40 −06:00: failed, then relaunched.** All three array tasks of 134498 **failed** between 17:19:49 and 17:22:15 −06:00 on 2026-11-27, about 2 h 03 min to 2 h 05 min in. The runs had reached 1.25M–1.27M steps at about 170 steps/s (`full_s2` saved last at 1.0M). Every run's `status.json` reads `[Errno 122] Disk quota exceeded`: the bundle sat in home, which has a quota of about 20 GB, and the six runs (about 6.6 GB together) filled what was left. Continuations 134499 and 134500 started at once and failed within 10–22 s, because their log `mkdir` hit the same full quota. Every finished checkpoint was intact, with all files and a `COMPLETE` marker. Only `full_s2` left a half-written `.saving_*` folder, which was deleted. The bundle was moved to `/datastor2/mrudolph/air-hockey-rl-runs/fb/scratch_20261127/` (no quota). Its file list and sizes were checked against the original before home was replaced with a symlink. `tasks.txt` now points at `/datastor2` (the original is kept as `tasks.home_20261127.txt`). A new chain was submitted at about 10:33 −06:00 with `resubmit_20261128.sh`: array **135241** (3-day limit, then pending on priority), then **135242** and **135243** (`afterany`, 1-day limit each). Five runs resume from their 1.25M checkpoint and `full_s2` from 1.0M. About 48.8M steps remain, roughly 80 h at 170 steps/s, so the runs should finish around 2026-12-01/02 once the array starts. Each resume opens a new W&B run under the same name. The sections below describe the original launch. See [A024](agent_logbook.md#a024).
 
+> **Status update 2026-11-29 18:00 −06:00: running, about 35 % done.** Array 135241 has been running for 27.6 h. All six runs are `running`, with no errors in the logs. Steps and throughput: full s0/s1/s2 at 18.03M / 18.18M / 17.07M, current s0/s1/s2 at 17.43M / 18.05M / 18.09M. The pair on slurm-node-002 and current s2 run at about 169–170 steps/s; the slurm-node-003 pair (full s2, current s0) runs at about 162. Latest checkpoint evaluations (10 episodes per task, so noisy; juggle return / touch success / reach success):
+>
+> | Run | Step | Juggle return | Touch success | Reach success |
+> |---|---|---|---|---|
+> | full s0 | 18.0M | 47.2 | 0.9 | 0.6 |
+> | full s1 | 18.0M | 97.2 | 1.0 | 0.9 |
+> | full s2 | 17.0M | 69.9 | 0.9 | 0.9 |
+> | current s0 | 17.25M | 24.4 | 0.2 | 0.9 |
+> | current s1 | 18.0M | 49.8 | 1.0 | 0.5 |
+> | current s2 | 18.0M | 21.3 | 1.0 | 0.4 |
+>
+> At 3 days, 135241 should stop at about 44–46M steps (about 2026-12-01 14:20 −06:00). Continuation 135242 then needs about 8–12 h, if it gets a GPU promptly. These are interim numbers, not a comparison: wait for the final evaluations before comparing the full and current models.
+
 > **Status update 2026-11-28 15:00 −06:00: running.** Array 135241 started at about 14:22 −06:00 on slurm-node-002 (tasks 0 and 1) and slurm-node-003 (task 2). All six runs logged `resume/start_step` 1,250,000 (`full_s2`: 1,000,000), with a replay of 1,000,000 transitions and no refill. Each run trains at 161–170 steps/s. After 37 min the runs had reached 1.59M–1.61M steps (`full_s2`: 1.35M), with no errors. Peak memory for one array task (two runs, full 1M buffers) was 3.9 GB by `sstat`, well under the 16 GB requested.
 
 **Question:** Do the full-history and current-observation FB models learn useful juggle / touch / reach skills from scratch over 50M reward-free steps, and how consistent are they across seeds? The earlier runs were single-seed, warm-started from 1M checkpoints, and run on Vista ([E061](#e061), [E066](#e066)).
