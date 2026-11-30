@@ -59,6 +59,17 @@ The pilot ran two from-scratch runs (full + current, 30k steps) side by side on 
 
 The runs are CPU-bound, so two per GPU with 4 CPUs and 16 GB per array task is the default. 50M steps at about 167 steps/s is about 83 h, more than the 72 h limit, so each run needs one continuation of about 12 h. More runs per GPU would probably scale, since the GPU is nearly idle, but that is not measured yet: pilot R = 3 or 4 before relying on it. Re-measure with `job_efficiency.sh <jobid>` from the skill once a run has filled its 1M replay buffer.
 
+## Pausing
+
+Cancel the queued continuations first, so that `afterany` does not restart the runs, then signal the batch shell only:
+
+```bash
+scancel <continuation ids>
+scancel --signal=TERM --batch <jobid>     # trainers save a checkpoint, then exit (status stopped_by_signal)
+```
+
+Resume later by submitting a new chain on the same bundle (see Continuations). Before 2026-11-30 the sbatch wrapper forwarded SIGTERM to a wrapper shell instead of the trainer, so a pause killed the runs without saving them. They lost up to 250k steps back to their last periodic checkpoint ([E067](../../../docs/experiment_logbook.md#e067)).
+
 ## Monitoring
 
 ```bash

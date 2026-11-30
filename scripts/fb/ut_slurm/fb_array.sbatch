@@ -26,23 +26,29 @@ export MPLCONFIGDIR=/tmp/${USER}_mpl_${SLURM_JOB_ID}
 mkdir -p "$MPLCONFIGDIR"
 
 N=$(wc -l < "$TASK_FILE")
-pids=()
+pids=(); logs=()
 for slot in $(seq 0 $(( RUNS_PER_JOB - 1 ))); do
   i=$(( SLURM_ARRAY_TASK_ID * RUNS_PER_JOB + slot ))
   [ "$i" -lt "$N" ] || continue
   cmd=$(sed -n "$(( i + 1 ))p" "$TASK_FILE")
   log=$LOG_DIR/run_$(printf '%02d' "$i")_${SLURM_JOB_ID}.log
   echo "run $i -> $log : $cmd"
-  ( bash -c "$cmd"; rc=$?; echo "Run finished exit=$rc"; exit $rc ) > "$log" 2>&1 &
-  pids+=($!)
+  # exec: the background PID is the trainer itself, so the forwarded SIGTERM reaches
+  # Python (which saves a checkpoint), not a wrapper shell that would die first.
+  bash -c "exec $cmd" > "$log" 2>&1 &
+  pids+=($!); logs+=("$log")
 done
 # Forward scancel / time-limit SIGTERM to the trainers so they save a checkpoint.
+# Pause running jobs with `scancel --signal=TERM --batch <jobid>` (signal the batch
+# shell only; it forwards to the trainers and waits for their saves).
 trap 'kill -TERM "${pids[@]}" 2>/dev/null' TERM INT
 rc=0
-for p in "${pids[@]}"; do
+for k in "${!pids[@]}"; do
+  p=${pids[$k]}
   wait "$p"; r=$?
   # wait returns >128 if interrupted by the trap; wait again for the real exit.
   while [ $r -gt 128 ] && kill -0 "$p" 2>/dev/null; do wait "$p"; r=$?; done
+  echo "Run finished exit=$r" >> "${logs[$k]}"
   [ $r -eq 0 ] || rc=1
 done
 rm -rf "$MPLCONFIGDIR"
