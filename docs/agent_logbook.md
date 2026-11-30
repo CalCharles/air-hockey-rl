@@ -13,6 +13,7 @@ Substantive agent tasks in this repository, newest first: what was asked, what w
 
 ## Table of contents
 
+- [A026 — Show FB rollouts at the pause](#a026)
 - [A025 — Pause the FB runs and speed up the FB update without algorithmic changes](#a025)
 - [A024 — Recover the FB runs from the home-quota failure and record cluster quotas](#a024)
 - [A023 — Launch FB from-scratch training on the UT A40 cluster](#a023)
@@ -38,6 +39,29 @@ Substantive agent tasks in this repository, newest first: what was asked, what w
 - [A003 — Sustained and clean juggling experiments (reconstructed)](#a003)
 - [A002 — Sim2real gap diagnosis: camera lag and fine-tuning (reconstructed)](#a002)
 - [A001 — Real-rollout gap sources and occlusion map (reconstructed)](#a001)
+
+<a id="a026"></a>
+
+## A026 — 2026-11-30 13:50:00 −06:00 — Show FB rollouts at the pause
+
+Claude Code collected juggle, touch and reach rollouts from all six paused FB runs. It recorded them with their evaluation scores in E067, committed and pushed `fb`, and put the full set on a page.
+
+**Scope:** "I would like to see some rollouts of the FB policies right now on juggling, and touching, and reaching." Then: "document this and commit and push. This node is expiring in 30 minutes."
+
+**Work and decisions:**
+
+- **No new rollouts.** The trainer already records two GIF episodes per task at every 250k-step evaluation, so no new rollouts were run. The clips come from each run's last checkpoint evaluation (27.75M–29.5M steps).
+- **Format.** The GIFs total about 170 MB, so the 36 clips were re-encoded as animated WebP (16 MB).
+- **Versioned.** Four clips are in the repo under `docs/assets/experiments/E067/`.
+- **Durable copies.** All 36 clips, plus `meta.json` with the per-run evaluation scores, are in the bundle under `rollouts_at_pause/`. The speed-study scripts and results from [A025](#a025) are in the bundle under `speed_study_20261130/`, because the scratchpad is node-local.
+
+**Deliverables:** The [E067](experiment_logbook.md#e067) status update with the scores table and clips, pushed to `origin/fb`. A private artifact page with all 36 clips.
+
+**Validation:** The logbook link check passed.
+
+**Unresolved work:** The runs are still paused. Resuming with `compile_update: true` ([E068](experiment_logbook.md#e068)) waits on the user's choice of 3 or 6 GPUs. The `slurm-cluster/` skill edit in `../agent-skills` is not committed.
+
+**Related experiment:** [E067](experiment_logbook.md#e067).
 
 <a id="a025"></a>
 
