@@ -150,6 +150,23 @@ Six from-scratch online FB runs (full and current-observation backward model × 
 
 > **Status update 2026-11-28 10:40 −06:00: failed, then relaunched.** All three array tasks of 134498 **failed** between 17:19:49 and 17:22:15 −06:00 on 2026-11-27, about 2 h 03 min to 2 h 05 min in. The runs had reached 1.25M–1.27M steps at about 170 steps/s (`full_s2` saved last at 1.0M). Every run's `status.json` reads `[Errno 122] Disk quota exceeded`: the bundle sat in home, which has a quota of about 20 GB, and the six runs (about 6.6 GB together) filled what was left. Continuations 134499 and 134500 started at once and failed within 10–22 s, because their log `mkdir` hit the same full quota. Every finished checkpoint was intact, with all files and a `COMPLETE` marker. Only `full_s2` left a half-written `.saving_*` folder, which was deleted. The bundle was moved to `/datastor2/mrudolph/air-hockey-rl-runs/fb/scratch_20261127/` (no quota). Its file list and sizes were checked against the original before home was replaced with a symlink. `tasks.txt` now points at `/datastor2` (the original is kept as `tasks.home_20261127.txt`). A new chain was submitted at about 10:33 −06:00 with `resubmit_20261128.sh`: array **135241** (3-day limit, then pending on priority), then **135242** and **135243** (`afterany`, 1-day limit each). Five runs resume from their 1.25M checkpoint and `full_s2` from 1.0M. About 48.8M steps remain, roughly 80 h at 170 steps/s, so the runs should finish around 2026-12-01/02 once the array starts. Each resume opens a new W&B run under the same name. The sections below describe the original launch. See [A024](agent_logbook.md#a024).
 
+> **Status update 2026-11-30 13:45 −06:00: rollouts at the pause.** These are the evaluation rollouts each run recorded at its last checkpoint before the pause. 10 episodes per task; juggle return, then touch and reach success rate:
+>
+> | Run | Step | Juggle return | Touch success | Reach success |
+> |---|---|---|---|---|
+> | full s0 | 29.25M | 33.6 | 1.0 | 0.4 |
+> | full s1 | 29.50M | 66.3 | 1.0 | 0.7 |
+> | full s2 | 27.75M | 79.1 | 0.9 | 0.7 |
+> | current s0 | 28.25M | 27.6 | 1.0 | 0.5 |
+> | current s1 | 29.25M | 17.5 | 1.0 | 0.2 |
+> | current s2 | 29.25M | 18.8 | 0.4 | 0.4 |
+>
+> The full-history backward model is ahead on juggling in all three seeds (33.6–79.1 vs 17.5–27.6). Touch is mostly solved by both models. Reach is weak for both.
+>
+> ![full s1 at 29.5M steps, juggle rollout (episode 0)](assets/experiments/E067/full_s1_29.5M_juggle.webp) ![full s1 at 29.5M steps, touch rollout](assets/experiments/E067/full_s1_29.5M_touch.webp) ![full s1 at 29.5M steps, reach rollout](assets/experiments/E067/full_s1_29.5M_reach.webp) ![current s0 at 28.25M steps, juggle rollout](assets/experiments/E067/current_s0_28.25M_juggle.webp)
+>
+> The clips show the best full-model seed (s1) on juggle, touch and reach, and a current-model seed (s0) on juggle for comparison. They are re-encoded to WebP from the trainer's evaluation GIFs (`<run>/gifs/step_*/<task>_ep00.gif` in the bundle). All 36 clips (6 runs × 3 tasks × 2 episodes) were converted the same way for viewing, but only these four are versioned.
+
 > **Status update 2026-11-30 12:40 −06:00: paused at the user's request ("taking too long").** Continuations 135242 and 135243 were cancelled. Array 135241 was sent `scancel --signal=TERM --full` after 1 day 22 h. A bug in `fb_array.sbatch` delivered the signal to the bash wrapper rather than the trainer, so the batch script exited at once, Slurm killed the trainers, and **no pause checkpoint was saved**. The `status.json` files still read `running`. Each run lost the steps since its last periodic checkpoint. Logged step at the kill → resumable checkpoint: full s0 29.33M → 29.25M, full s1 29.53M → 29.50M, full s2 27.88M → 27.75M, current s0 28.32M → 28.25M, current s1 29.42M → 29.25M, current s2 29.49M → 29.25M. All checkpoints are intact. The wrapper now `exec`s the trainer; the signal path was tested locally with a stub trainer that saves on SIGTERM. Resume by submitting a new chain on the bundle. About 21M steps remain per run.
 
 > **Status update 2026-11-29 18:00 −06:00: running, about 35 % done.** Array 135241 has been running for 27.6 h. All six runs are `running`, with no errors in the logs. Steps and throughput: full s0/s1/s2 at 18.03M / 18.18M / 17.07M, current s0/s1/s2 at 17.43M / 18.05M / 18.09M. The pair on slurm-node-002 and current s2 run at about 169–170 steps/s; the slurm-node-003 pair (full s2, current s0) runs at about 162. Latest checkpoint evaluations (10 episodes per task, so noisy; juggle return / touch success / reach success):
