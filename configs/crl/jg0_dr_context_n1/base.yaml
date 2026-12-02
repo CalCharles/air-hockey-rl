@@ -1,0 +1,265 @@
+# Box N1: DR centred on the nominal (all4) sim, mean = nominal for every parameter (symmetric uniform ranges).
+#   paddle_damping fixed at 17 (any symmetric range pushes the slow side past the mobility limit), pid_kp / pid_ki +-10 %,
+#   puck_restitution +-10 %, gravity +-20 %, side wall 0.80-1.0 (+-11 %, capped at 1.0), the rest +-25 %.
+# Every corner passes the physics probes (min mobility 11.5 cm, worst reach -0.595; runs/crl/dr_feasibility/n1_box.json).
+# eval_targets = nominal + the 16 N1 specialists' environments (runs/crl/dr_feasibility/specialists_n1.json).
+# total_steps 24M hard cap (Phase 2 on box A: best checkpoints at 4-14M); early stop as before.
+name: jg0_drn1_base
+total_steps: 24000000
+lanes: 500
+round_steps: 1000
+updates_per_round: 2000
+update_chunk: 125
+batch_size: 2048
+gamma: 0.99
+replay_size: 1000000
+jg0_overrides: {}
+action_latency: 0
+max_timesteps: 7000
+sim_overrides:
+  hist_len: 1
+  puck_noise: false
+eval_every_rounds: 4
+eval_horizon: 600
+lattice_rows: 5
+lattice_cols: 7
+checkpoint_every_rounds: 20
+env_workers: 12
+matmul_precision: high
+dr:
+  scale: 0.25
+  excluded_fraction: 0.15
+  ranges:
+    paddle_density:
+    - 2250.0
+    - 3750.0
+    puck_damping:
+    - 0.0825
+    - 0.1375
+    gravity:
+    - -0.876
+    - -0.584
+    side_wall_restitution:
+    - 0.8
+    - 1.0
+    end_wall_restitution:
+    - 0.4125
+    - 0.6875
+    puck_restitution:
+    - 1.13634
+    - 1.38886
+    pid_kp:
+    - 8134.2
+    - 9941.8
+    pid_ki:
+    - 1735.83
+    - 2121.57
+    paddle_damping:
+    - 17.0
+    - 17.0
+    puck_density:
+    - 2250.0
+    - 3750.0
+  feasibility:
+    min_mobility: 0.1
+    max_reach: -0.58
+preroll_steps: 100
+preroll_in_replay: false
+val_ood_sets: 16
+final_launches: 2
+eval_queries: 128
+context:
+  source: none
+  condition: critic
+  encoder: {}
+eval_targets:
+  nominal:
+    paddle_density: 3000.0
+    puck_damping: 0.11
+    gravity: -0.73
+    side_wall_restitution: 0.9
+    end_wall_restitution: 0.55
+    puck_restitution: 1.2626
+    pid_kp: 9038.0
+    pid_ki: 1928.7
+    paddle_damping: 17.0
+    puck_density: 3000.0
+  n1_mob_worst:
+    paddle_density: 3750.0
+    puck_damping: 0.0825
+    gravity: -0.876
+    side_wall_restitution: 0.8
+    end_wall_restitution: 0.4125
+    puck_restitution: 1.13634
+    pid_kp: 8134.2
+    pid_ki: 1735.83
+    paddle_damping: 17.0
+    puck_density: 2250.0
+  n1_reach_worst:
+    paddle_density: 3750.0
+    puck_damping: 0.1375
+    gravity: -0.876
+    side_wall_restitution: 0.8
+    end_wall_restitution: 0.4125
+    puck_restitution: 1.13634
+    pid_kp: 8134.2
+    pid_ki: 2121.57
+    paddle_damping: 17.0
+    puck_density: 3750.0
+  n1_reach_worst_lightpaddle:
+    paddle_density: 2250.0
+    puck_damping: 0.1375
+    gravity: -0.876
+    side_wall_restitution: 0.8
+    end_wall_restitution: 0.4125
+    puck_restitution: 1.13634
+    pid_kp: 9941.8
+    pid_ki: 2121.57
+    paddle_damping: 17.0
+    puck_density: 2250.0
+  n1_reach_best_antipode:
+    paddle_density: 2250.0
+    puck_damping: 0.0825
+    gravity: -0.584
+    side_wall_restitution: 1.0
+    end_wall_restitution: 0.6875
+    puck_restitution: 1.38886
+    pid_kp: 9941.8
+    pid_ki: 1735.83
+    paddle_damping: 17.0
+    puck_density: 2250.0
+  n1_interior00:
+    paddle_density: 3168.105287221207
+    puck_damping: 0.1370486191083523
+    gravity: -0.6479197176284643
+    side_wall_restitution: 0.84991768952105
+    end_wall_restitution: 0.4910100460788853
+    puck_restitution: 1.2995646314536127
+    pid_kp: 9413.501687159927
+    pid_ki: 1746.0646935271625
+    paddle_damping: 17.0
+    puck_density: 3037.0052807507104
+  n1_interior01:
+    paddle_density: 3085.4533235133194
+    puck_damping: 0.12550994160107623
+    gravity: -0.7437015868610847
+    side_wall_restitution: 0.9011394098763524
+    end_wall_restitution: 0.41300961494298155
+    puck_restitution: 1.1627321845885221
+    pid_kp: 8407.420590582627
+    pid_ki: 2091.9352089802087
+    paddle_damping: 17.0
+    puck_density: 3274.517416649115
+  n1_interior02:
+    paddle_density: 2385.995242932803
+    puck_damping: 0.10586982576667256
+    gravity: -0.8402848192253225
+    side_wall_restitution: 0.8524278339353966
+    end_wall_restitution: 0.5765131233098311
+    puck_restitution: 1.262149877284915
+    pid_kp: 9612.015205592546
+    pid_ki: 2077.8722075377054
+    paddle_damping: 17.0
+    puck_density: 3701.1740336141356
+  n1_interior03:
+    paddle_density: 3577.6989971356393
+    puck_damping: 0.11291314572634936
+    gravity: -0.7932626225559312
+    side_wall_restitution: 0.8071565204047595
+    end_wall_restitution: 0.5400031662624112
+    puck_restitution: 1.311507999005944
+    pid_kp: 8564.074499261074
+    pid_ki: 2057.252872353073
+    paddle_damping: 17.0
+    puck_density: 2629.670390105823
+  n1_interior04:
+    paddle_density: 2918.7999478677298
+    puck_damping: 0.08833044149055647
+    gravity: -0.7071385613621313
+    side_wall_restitution: 0.8727175882941788
+    end_wall_restitution: 0.4374178153752672
+    puck_restitution: 1.2299142508953198
+    pid_kp: 9929.16750072538
+    pid_ki: 1978.1465304607334
+    paddle_damping: 17.0
+    puck_density: 2453.307607935819
+  n1_interior05:
+    paddle_density: 2262.6265547039397
+    puck_damping: 0.11985501538506825
+    gravity: -0.5957224286416031
+    side_wall_restitution: 0.97394744780109
+    end_wall_restitution: 0.5156163814715233
+    puck_restitution: 1.2739280919407028
+    pid_kp: 8175.164147224128
+    pid_ki: 1941.659035475735
+    paddle_damping: 17.0
+    puck_density: 2759.313003781501
+  n1_interior06:
+    paddle_density: 2862.310417766299
+    puck_damping: 0.10195361182969376
+    gravity: -0.8115102358787367
+    side_wall_restitution: 0.9365425143808939
+    end_wall_restitution: 0.4724997106735674
+    puck_restitution: 1.363966632355363
+    pid_kp: 8601.94948126097
+    pid_ki: 1773.2558391435266
+    paddle_damping: 17.0
+    puck_density: 3452.73905227457
+  n1_interior07:
+    paddle_density: 3252.1296512426734
+    puck_damping: 0.0947446613042348
+    gravity: -0.8728662896507752
+    side_wall_restitution: 0.9963163227340639
+    end_wall_restitution: 0.5580107392187099
+    puck_restitution: 1.216650148421697
+    pid_kp: 9145.501268557256
+    pid_ki: 1849.2582577316166
+    paddle_damping: 17.0
+    puck_density: 2341.236505872923
+  n1_interior08:
+    paddle_density: 3484.6113376690123
+    puck_damping: 0.08584447885665024
+    gravity: -0.6132190119178103
+    side_wall_restitution: 0.8969384109847379
+    end_wall_restitution: 0.6574887191121779
+    puck_restitution: 1.3390526734827994
+    pid_kp: 8896.216842210226
+    pid_ki: 2019.8884487750329
+    paddle_damping: 17.0
+    puck_density: 3152.4069133846383
+  n1_interior09:
+    paddle_density: 2535.74641782204
+    puck_damping: 0.10059530846675008
+    gravity: -0.6694457958539834
+    side_wall_restitution: 0.8224201777103805
+    end_wall_restitution: 0.6107928676854966
+    puck_restitution: 1.1435573929771816
+    pid_kp: 8862.01958406529
+    pid_ki: 1830.1338062334717
+    paddle_damping: 17.0
+    puck_density: 2884.9973396998384
+  n1_interior10:
+    paddle_density: 2726.2881128752138
+    puck_damping: 0.13143708384878794
+    gravity: -0.7702257538147355
+    side_wall_restitution: 0.9210259614792226
+    end_wall_restitution: 0.681600348959319
+    puck_restitution: 1.3775613062774812
+    pid_kp: 9336.392802394099
+    pid_ki: 1910.394171933895
+    paddle_damping: 17.0
+    puck_density: 2573.0591826641726
+  n1_interior11:
+    paddle_density: 3666.8977427646914
+    puck_damping: 0.11727616348629202
+    gravity: -0.6835993458416753
+    side_wall_restitution: 0.9526384341955643
+    end_wall_restitution: 0.6408449824186192
+    puck_restitution: 1.1918002551668998
+    pid_kp: 9642.48925475946
+    pid_ki: 1874.7125982620569
+    paddle_damping: 17.0
+    puck_density: 3501.3118327029506
+early_stop:
+  min_steps: 16000000
+  patience_steps: 12000000

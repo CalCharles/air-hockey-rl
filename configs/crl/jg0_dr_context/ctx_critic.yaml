@@ -1,0 +1,3 @@
+base: base.yaml
+name: jg0_dr_ctx_critic
+context: {source: encoder, condition: critic}

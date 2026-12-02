@@ -1,0 +1,34 @@
+# CRL (jg0) + +-25 % DR precursor (context-encoder spec section 11.1). Trainer: scripts/goal_conditioned_rl/train_jg0_dr.py.
+# Everything not marked NEW is the all4 ablation (configs/crl/jg0_ablations_50M/jg0_all4.yaml): batch 2048 with 2000
+# updates/round, hist_len 1, action latency 0, puck noise off, 500 lanes x 1000-step rounds, 1M replay, jg0 'best'.
+name: jg0_dr_base
+total_steps: 50000000
+lanes: 500
+round_steps: 1000
+updates_per_round: 2000
+update_chunk: 125
+batch_size: 2048
+gamma: 0.99
+replay_size: 1000000
+jg0_overrides: {}
+action_latency: 0
+max_timesteps: 7000
+sim_overrides: {hist_len: 1, puck_noise: false}
+eval_every_rounds: 4
+eval_horizon: 600
+lattice_rows: 5
+lattice_cols: 7
+checkpoint_every_rounds: 20
+# --- NEW
+env_workers: 12                 # all4 used 48; 12 so that 12 runs share the 72 cores
+matmul_precision: highest       # jg0's hard-coded precision; 'high' is ~1.7x faster per update (same for every arm)
+dr: {scale: 0.25, excluded_fraction: 0.15}   # 10 parameters, scripts/goal_conditioned_rl/dr_params.py
+preroll_steps: 100              # T: reward-free random-action steps at the start of every lane-round (all arms)
+preroll_in_replay: false        # pre-roll transitions go to the encoder only, not to the CRL replay
+val_ood_sets: 16                # during-training eval: 16 val_id + 16 ood_all sets x 35 lattice goals x 1 launch
+final_launches: 2               # final eval: test_id 64 + ood_all 64 + ood_axis 19 + nominal, x 35 goals x 2 launches
+eval_queries: 128               # scored-episode transitions kept for the encoder's eval-time prediction error
+context:
+  source: none                  # none | encoder | oracle
+  condition: critic             # critic | actor_critic   (h never enters the goal encoder)
+  encoder: {}                   # overrides of scripts/goal_conditioned_rl/context_encoder.py DEFAULTS

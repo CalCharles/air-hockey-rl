@@ -1,0 +1,233 @@
+# Phase 2 of the DR feasibility study (notes/scratch/experiments/2026-11-30_*_dr-feasibility*.md): the 4 precursor arms
+# re-run on the feasible DR box A = +-25 % on every parameter except paddle_damping [12.75, 15.0] (-25 %..-12 %) and
+# puck_restitution [1.073, 1.578] (-15 %..+25 %); side wall capped at 1.0. Every corner of the box passes the physics
+# probes (scripts/goal_conditioned_rl/dr_feasibility.py) and its worst corners were solved by specialists
+# (runs/crl/specialists/). OOD sets: outside the box, kept only if physically feasible (mobility >= 10 cm,
+# reach <= -0.58, the specialist-calibrated limits). eval_targets = the specialists' environments (gap table).
+# Early stop: no new best val_id hit10 for 12M steps (after 16M).
+name: jg0_drfeas_base
+total_steps: 50000000
+lanes: 500
+round_steps: 1000
+updates_per_round: 2000
+update_chunk: 125
+batch_size: 2048
+gamma: 0.99
+replay_size: 1000000
+jg0_overrides: {}
+action_latency: 0
+max_timesteps: 7000
+sim_overrides:
+  hist_len: 1
+  puck_noise: false
+eval_every_rounds: 4
+eval_horizon: 600
+lattice_rows: 5
+lattice_cols: 7
+checkpoint_every_rounds: 20
+env_workers: 12
+matmul_precision: high
+dr:
+  scale: 0.25
+  excluded_fraction: 0.15
+  ranges:
+    paddle_density:
+    - 2250.0
+    - 3750.0
+    puck_damping:
+    - 0.0825
+    - 0.1375
+    gravity:
+    - -0.9125
+    - -0.5475
+    side_wall_restitution:
+    - 0.675
+    - 1.0
+    end_wall_restitution:
+    - 0.4125
+    - 0.6875
+    puck_restitution:
+    - 1.073
+    - 1.57825
+    pid_kp:
+    - 6778.5
+    - 11297.5
+    pid_ki:
+    - 1446.525
+    - 2410.875
+    paddle_damping:
+    - 12.75
+    - 15.0
+    puck_density:
+    - 2250.0
+    - 3750.0
+  feasibility:
+    min_mobility: 0.1
+    max_reach: -0.58
+preroll_steps: 100
+preroll_in_replay: false
+val_ood_sets: 16
+final_launches: 2
+eval_queries: 128
+context:
+  source: none
+  condition: critic
+  encoder: {}
+eval_targets:
+  nominal:
+    paddle_density: 3000.0
+    puck_damping: 0.11
+    gravity: -0.73
+    side_wall_restitution: 0.9
+    end_wall_restitution: 0.55
+    puck_restitution: 1.2626
+    pid_kp: 9038.0
+    pid_ki: 1928.7
+    paddle_damping: 17.0
+    puck_density: 3000.0
+  extreme_combo:
+    paddle_density: 3750.0
+    puck_damping: 0.0825
+    gravity: -0.5475
+    side_wall_restitution: 1.0
+    end_wall_restitution: 0.6875
+    puck_restitution: 1.57825
+    pid_kp: 9038.0
+    pid_ki: 1928.7
+    paddle_damping: 17.0
+    puck_density: 3000.0
+  boxA_mob_worst:
+    paddle_density: 3750.0
+    puck_damping: 0.0825
+    gravity: -0.9125
+    side_wall_restitution: 0.675
+    end_wall_restitution: 0.41250000000000003
+    puck_restitution: 1.073
+    pid_kp: 6778.5
+    pid_ki: 1446.525
+    paddle_damping: 15.0
+    puck_density: 2250.0
+  boxA_reach_worst:
+    paddle_density: 2250.0
+    puck_damping: 0.0825
+    gravity: -0.9125
+    side_wall_restitution: 0.675
+    end_wall_restitution: 0.41250000000000003
+    puck_restitution: 1.073
+    pid_kp: 6778.5
+    pid_ki: 1446.525
+    paddle_damping: 12.75
+    puck_density: 2250.0
+  boxB_reach_worst:
+    paddle_density: 3750.0
+    puck_damping: 0.1375
+    gravity: -0.9125
+    side_wall_restitution: 0.675
+    end_wall_restitution: 0.41250000000000003
+    puck_restitution: 1.073
+    pid_kp: 6778.5
+    pid_ki: 2410.875
+    paddle_damping: 16.0
+    puck_density: 3750.0
+  boxNom_reach_worst:
+    paddle_density: 3000.0
+    puck_damping: 0.1375
+    gravity: -0.9125
+    side_wall_restitution: 0.675
+    end_wall_restitution: 0.41250000000000003
+    puck_restitution: 1.073
+    pid_kp: 9038.0
+    pid_ki: 2410.875
+    paddle_damping: 17.0
+    puck_density: 3750.0
+  damping_17.5:
+    paddle_density: 3000.0
+    puck_damping: 0.11
+    gravity: -0.73
+    side_wall_restitution: 0.9
+    end_wall_restitution: 0.55
+    puck_restitution: 1.2626
+    pid_kp: 9038.0
+    pid_ki: 1928.7
+    paddle_damping: 17.5
+    puck_density: 3000.0
+  damping_18.0:
+    paddle_density: 3000.0
+    puck_damping: 0.11
+    gravity: -0.73
+    side_wall_restitution: 0.9
+    end_wall_restitution: 0.55
+    puck_restitution: 1.2626
+    pid_kp: 9038.0
+    pid_ki: 1928.7
+    paddle_damping: 18.0
+    puck_density: 3000.0
+  damping_18.5:
+    paddle_density: 3000.0
+    puck_damping: 0.11
+    gravity: -0.73
+    side_wall_restitution: 0.9
+    end_wall_restitution: 0.55
+    puck_restitution: 1.2626
+    pid_kp: 9038.0
+    pid_ki: 1928.7
+    paddle_damping: 18.5
+    puck_density: 3000.0
+  restitution_0.85:
+    paddle_density: 3000.0
+    puck_damping: 0.11
+    gravity: -0.73
+    side_wall_restitution: 0.9
+    end_wall_restitution: 0.55
+    puck_restitution: 0.85
+    pid_kp: 9038.0
+    pid_ki: 1928.7
+    paddle_damping: 17.0
+    puck_density: 3000.0
+  target0:
+    paddle_density: 3232.736553345514
+    puck_damping: 0.10025499381454483
+    gravity: -0.7366635703759536
+    side_wall_restitution: 0.6766050543395257
+    end_wall_restitution: 0.5324620048510659
+    puck_restitution: 1.3062627457766485
+    pid_kp: 9070.449385202162
+    pid_ki: 2103.8341941851213
+    paddle_damping: 14.558686500315929
+    puck_density: 3618.05708480636
+  target1:
+    paddle_density: 3601.693385452616
+    puck_damping: 0.11549085920176233
+    gravity: -0.6429685563949734
+    side_wall_restitution: 0.7990950122657714
+    end_wall_restitution: 0.5983569748154001
+    puck_restitution: 1.4408492340009456
+    pid_kp: 8402.611654599752
+    pid_ki: 2125.3866600644187
+    paddle_damping: 12.97841248020662
+    puck_density: 2868.7101317589745
+  target2:
+    paddle_density: 2340.733234651927
+    puck_damping: 0.12948814801319136
+    gravity: -0.7029509157291551
+    side_wall_restitution: 0.7541063572426365
+    end_wall_restitution: 0.43556220823536596
+    puck_restitution: 1.1554644581245836
+    pid_kp: 8543.656336781762
+    pid_ki: 2135.0985357865256
+    paddle_damping: 14.662083356421046
+    puck_density: 3048.3792673144017
+  target3:
+    paddle_density: 3461.1737057195514
+    puck_damping: 0.12886850405640535
+    gravity: -0.7785839135698643
+    side_wall_restitution: 0.9658038410501288
+    end_wall_restitution: 0.6660251992671551
+    puck_restitution: 1.2094720432616453
+    pid_kp: 7635.732143335272
+    pid_ki: 2040.5768873459256
+    paddle_damping: 13.201757951304373
+    puck_density: 3647.453111128285
+early_stop:
+  min_steps: 16000000
+  patience_steps: 12000000

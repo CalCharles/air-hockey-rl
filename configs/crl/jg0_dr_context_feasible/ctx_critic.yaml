@@ -1,0 +1,5 @@
+base: base.yaml
+name: jg0_drfeas_ctx_critic
+context:
+  source: encoder
+  condition: critic

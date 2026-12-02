@@ -1,0 +1,456 @@
+"""Spec 11.2 with a warm replay: the box-A DR CRL policies, a frozen-policy box-A replay fill, then 20k transitions
+of continued training under four data conditions, evaluated on the left (adapted) and right (held-out) goals.
+
+Follows adapt_jg0_dr.py (fresh target-only replay, kept unchanged and reproducible). Per (arm, seed) process:
+
+  1. Warm-up fill (no gradient updates): the pretrained policy (+ its encoder, frozen) collects exactly as in
+     pretraining (train_jg0_dr.py): ``lanes`` = 500 lanes x ``round_steps`` = 1000 steps per round, one box-A
+     parameter set per lane per round (training sampler: held-out neighbourhoods rejected), a 100-step random
+     pre-roll per lane per round (the encoder's context; not CRL rows), goals uniform over the upper half, jg0's
+     lane rule. ceil(replay_size / CRL rows per round) = 3 rounds, i.e. the 1M FIFO replay and the 1500
+     encoder instances are full, as at the end of pretraining.
+  2. Before: evaluate on each target (left 15 / right 15 lattice goals, ``launches`` launches, paired seeds).
+  3. Conditions, each from the checkpoint (weights + Adam state, encoder weights + Adam state) and the filled
+     buffers, U gradient updates over a budget of 20k env steps (pre-rolls included), ``lanes`` = 10 lanes x 2000
+     steps in ``chunks`` = 4 chunks of 500 steps; U / chunks updates after each chunk, then an eval:
+       mix            target sim, left goals; CRL batches (and encoder batches) half from the warm replay, half
+                      from a separate target replay
+       append_target  target sim, left goals; rows appended to the warm FIFO replay, uniform sampling (pretraining)
+       append_dr      box-A DR (new parameter set per lane every 1000 steps, each with its pre-roll), uniform
+                      goals, appended to the warm FIFO; target-independent, so trained once and evaluated on
+                      every target
+       fresh          target sim, left goals; a fresh target-only replay (adapt_jg0_dr.py's recipe, with the
+                      per-lane pre-rolls below)
+     Target-sim conditions: one 100-step random pre-roll per lane at the start (10 pre-rolls, 1000 steps of the
+     budget, 19,000 CRL rows); each lane's h is inferred from its own pre-roll. Encoder arms: ``--encoder train``
+     continues the encoder's own training interleaved with CRL as in pretraining (same ratio, same per-chunk
+     h-table recompute; acting h recomputed each chunk); ``--encoder frozen`` keeps the checkpoint's encoder.
+
+    .venv/bin/python -m scripts.goal_conditioned_rl.adapt_warm_jg0_dr --run runs/crl/jg0_drfeas/ctx_critic_s0 \
+        --out runs/crl/adapt_11_2_warm/ctx_critic_s0 [--encoder frozen] [--conditions mix fresh] [--updates 2000]
+    Specialist ceiling (no fill / adaptation):  --run runs/crl/specialists/target0_s0 --targets target0 --eval-only
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import time
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+CONDITIONS = ("mix", "append_target", "append_dr", "fresh")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--run", required=True, help="pretrained train_jg0_dr run dir")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--checkpoint", default="best_policy")
+    ap.add_argument("--targets", nargs="+", default=["target0", "target1", "target2", "target3"])
+    ap.add_argument("--targets-file", default="runs/crl/dr_feasibility/specialists.json")
+    ap.add_argument("--conditions", nargs="+", default=list(CONDITIONS), choices=CONDITIONS)
+    ap.add_argument("--encoder", default="train", choices=["train", "frozen"])
+    ap.add_argument("--updates", type=int, default=2000)
+    ap.add_argument("--budget", type=int, default=20_000, help="env steps per condition, pre-rolls included")
+    ap.add_argument("--chunks", type=int, default=4)
+    ap.add_argument("--lanes", type=int, default=10)
+    ap.add_argument("--mix-frac", type=float, default=0.5, help="share of each batch from the target replay (mix)")
+    ap.add_argument("--fill-rounds", type=int, default=0, help="0 = enough rounds to fill the replay")
+    ap.add_argument("--fill-lanes", type=int, default=0, help="0 = the pretraining lanes")
+    ap.add_argument("--launches", type=int, default=20)
+    ap.add_argument("--env-workers", type=int, default=6)
+    ap.add_argument("--fill-workers", type=int, default=12)
+    ap.add_argument("--eval-only", action="store_true", help="only the before eval (e.g. the specialists)")
+    ap.add_argument("--seed", type=int, default=0)
+    a = ap.parse_args()
+
+    os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
+    import sys
+
+    sys.path.insert(0, str(REPO))
+    import flax
+    import jax
+    import jax.numpy as jnp
+
+    from scripts.goal_conditioned_rl import jg0_ctx
+    from scripts.goal_conditioned_rl.adapt_jg0_dr import left_right
+    from scripts.goal_conditioned_rl.context_encoder import ContextModel
+    from scripts.goal_conditioned_rl.crl_env import load_sim_config
+    from scripts.goal_conditioned_rl.dr_params import PARAMS, DRSpace
+    from scripts.goal_conditioned_rl.train_jg0 import lattice_goals
+    from scripts.goal_conditioned_rl.train_jg0_dr import (ACTION_DIM, FRAME_DIM, GOAL_DIM, OBS_STATE_DIM, RADIUS,
+                                                          EnvPool)
+
+    run, out = Path(a.run), Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    cfg = yaml.safe_load((run / "config.yaml").read_text())
+    ctx_cfg = cfg.get("context", {}) or {}
+    source = ctx_cfg.get("source", "none")
+    T, R = int(cfg["preroll_steps"]), int(cfg["round_steps"])
+    gamma, B, chunk_len = float(cfg["gamma"]), int(cfg["batch_size"]), int(cfg["update_chunk"])
+    upr, NW = int(cfg["updates_per_round"]), int(cfg["replay_size"])
+    U, C, L = a.updates, a.chunks, a.lanes
+    assert U % (C * chunk_len) == 0, "updates must split into chunks of update_chunk"
+    assert a.budget % (L * C) == 0
+    lane_steps = a.budget // L                 # 2000
+    cstep = lane_steps // C                    # 500 env steps per lane per chunk
+    assert R % cstep == 0 and cstep > T, (R, cstep)
+    log = open(out / "adapt.log", "a")
+
+    def emit(d):
+        line = json.dumps(d)
+        print(line, flush=True)
+        log.write(line + "\n")
+        log.flush()
+
+    sim = load_sim_config()["simulator_params"]
+    sim.update(cfg.get("sim_overrides") or {})
+    dr_cfg = cfg.get("dr", {}) or {}
+    space = DRSpace(sim, scale=float(dr_cfg.get("scale", 0.25)),
+                    excluded_fraction=float(dr_cfg.get("excluded_fraction", 0.15)), ranges=dr_cfg.get("ranges") or None)
+    dr_sets = json.loads((run / "dr_sets.json").read_text())
+    assert np.allclose(space.from_u(space.test_u), np.asarray(dr_sets["sets"]["test_id"]), rtol=1e-5), \
+        "DR space differs from pretraining"
+    rel = lambda d: space.rel(np.array([d[k] for k in PARAMS])).astype(np.float32)
+    spec = json.loads(Path(a.targets_file).read_text())
+    targets = [(name, {k: float(spec[name]["params"][k]) for k in PARAMS}) for name in a.targets]
+
+    # ------------------------------------------------------------------------------------- policy + encoder
+    def load_policy():
+        return jax.device_put(jg0_ctx.CtxLearner.load(run / f"{a.checkpoint}.msgpack"), jax.devices()[0])
+
+    learner0 = load_policy()
+    ctx_dim = int(learner0.config["ctx_dim"])
+    cm, enc0 = None, None
+    if source == "encoder":
+        cm = ContextModel(dict(ctx_cfg.get("encoder", {}) or {}, context_len=T))
+        st = flax.serialization.msgpack_restore((run / f"{a.checkpoint}_encoder.msgpack").read_bytes())
+        enc0 = jax.device_put(flax.serialization.from_state_dict(jax.device_get(cm.init(0)), st))
+    enc_train = cm is not None and a.encoder == "train"
+    n_scan = U // C // chunk_len               # CRL scans of chunk_len updates per env chunk
+    enc_per_scan = int(cm.c["updates_per_round"]) // (upr // chunk_len) if cm is not None else 0
+    min_len = T + 2 * int(cm.c["query_gap"]) + 1 if cm is not None else 0
+
+    def h_of(enc, pre_s, pre_a, pre_sn, params_list):
+        if source == "encoder":
+            outs = []
+            for i in range(0, len(pre_s), 4096):
+                mu, _ = cm.mu_logstd(enc, jnp.asarray(pre_s[i:i + 4096]), jnp.asarray(pre_a[i:i + 4096]),
+                                     jnp.asarray(pre_sn[i:i + 4096]))
+                outs.append(np.asarray(mu))
+            return np.concatenate(outs).astype(np.float32)
+        if source == "oracle":
+            return np.stack([rel(p) for p in params_list])
+        return np.zeros((len(pre_s), 0), np.float32)
+
+    # ------------------------------------------------------------------------------------------------- eval
+    lattice = lattice_goals(int(cfg.get("lattice_rows", 5)), int(cfg.get("lattice_cols", 7)))
+    left, right = left_right(lattice)
+    eval_goals = np.concatenate([left, right])
+    eval_h = int(cfg.get("eval_horizon", 600))
+    pool = None
+
+    def evaluate(learner, enc, params, tag):
+        items = []
+        for l in range(a.launches):
+            pre_seed = 570_000 + l  # paired across all evals (same as adapt_jg0_dr.py)
+            for gi in eval_goals:
+                items.append((lattice[gi], 900_000 + l, params, pre_seed))
+        act = lambda o, g: np.asarray(learner.sample_actions(jnp.asarray(o), jnp.asarray(g)))
+        t0 = time.time()
+        res = pool.evaluate(lambda pre: h_of(enc, pre["s"], pre["a"], pre["sn"], [it[2] for it in items]), act,
+                            items, eval_h, 1)
+        gidx = np.tile(eval_goals, a.launches)
+        hit = res["min_d"] < RADIUS
+        r = dict(tag=tag, seconds=round(time.time() - t0, 1))
+        for side, ids in (("left", left), ("right", right)):
+            m = np.isin(gidx, ids)
+            r.update({f"{side}_hit10": float(hit[m].mean()), f"{side}_stop": float(res["stop"][m].mean()),
+                      f"{side}_dropped": float(res["dropped"][m].mean()),
+                      f"{side}_min_dist": float(res["min_d"][m].mean())})
+        r["per_goal_hit10"] = {int(g): float(hit[gidx == g].mean()) for g in eval_goals}
+        return r
+
+    results = json.loads((out / "results.json").read_text()) if (out / "results.json").exists() else {}
+    save = lambda: (out / "results.json").write_text(json.dumps(results))
+    emit(dict(start=True, run=str(run), source=source, ctx_dim=ctx_dim, encoder=a.encoder if cm else None,
+              targets=a.targets, conditions=a.conditions, updates=U, budget=a.budget, chunks=C, lanes=L,
+              mix_frac=a.mix_frac, enc_per_scan=enc_per_scan if enc_train else 0, eval_only=a.eval_only))
+
+    if a.eval_only:
+        pool = EnvPool(a.env_workers, L, a.seed, cfg.get("sim_overrides"), int(cfg.get("action_latency", 0)),
+                       int(cfg.get("max_timesteps", 7000)), T)
+        for name, params in targets:
+            if "before" not in results.setdefault(name, dict(params=params, runs={})):
+                results[name]["before"] = evaluate(learner0, enc0, params, "before")
+                emit(dict(target=name, **{k: v for k, v in results[name]["before"].items() if k != "per_goal_hit10"}))
+                save()
+        emit(dict(all_done=True))
+        pool.close()
+        return
+
+    todo = [c for c in a.conditions if not all(c in results.get(n, {}).get("runs", {}) for n, _ in targets)]
+    if not todo:
+        emit(dict(all_done=True))
+        return
+
+    # ------------------------------------------------------------------------------------------- buffers
+    FL = a.fill_lanes or int(cfg["lanes"])
+    rows_round = FL * (R - T)
+    n_fill = a.fill_rounds or -(-NW // rows_round)
+    IW = n_fill * FL                                # warm instances (= pretraining's instance slots)
+    NT = a.budget
+    n_new_max = L * (lane_steps // R if lane_steps % R == 0 else lane_steps // R + 1)
+    IT = IW + n_new_max
+    rep = dict(observations=jnp.zeros((NW + NT, OBS_STATE_DIM), jnp.float32),
+               actions=jnp.zeros((NW + NT, ACTION_DIM), jnp.float32),
+               next_goal_observations=jnp.zeros((NW + NT, GOAL_DIM), jnp.float32),
+               remaining=jnp.ones((NW + NT,), jnp.int32), inst=jnp.zeros((NW + NT,), jnp.int32))
+    eb = dict(s=jnp.zeros((IT, R, OBS_STATE_DIM), jnp.float32), a=jnp.zeros((IT, R, ACTION_DIM), jnp.float32),
+              sn=jnp.zeros((IT, R, FRAME_DIM), jnp.float32)) if cm is not None else None
+    ilen = np.zeros(IT, np.int32)
+    otab = np.zeros((IT, space.dim if source == "oracle" else 0), np.float32)
+
+    @jax.jit
+    def insert(rep, slots, s, a_, g, r, ins):
+        return dict(observations=rep["observations"].at[slots].set(s), actions=rep["actions"].at[slots].set(a_),
+                    next_goal_observations=rep["next_goal_observations"].at[slots].set(g),
+                    remaining=rep["remaining"].at[slots].set(r), inst=rep["inst"].at[slots].set(ins))
+
+    def put_inst(eb, inst_ids, off, S, A, SN):  # S: [steps, lanes, ...] -> rows [off, off + steps) of each instance
+        n = S.shape[0]
+        ids = jnp.asarray(inst_ids)
+        return {k: eb[k].at[ids, off:off + n].set(jnp.asarray(np.swapaxes(v, 0, 1)))
+                for k, v in (("s", S), ("a", A), ("sn", SN))}
+
+    # ------------------------------------------------------------------------------- 1. warm-up fill (frozen)
+    t_fill = time.time()
+    fpool = EnvPool(a.fill_workers, FL, a.seed, cfg.get("sim_overrides"), int(cfg.get("action_latency", 0)),
+                    int(cfg.get("max_timesteps", 7000)), T)
+    rng_dr = np.random.default_rng([a.seed, 31, 5])
+    key = jax.random.PRNGKey(a.seed * 7919 + 1)
+    fill_ids = jnp.arange(FL, dtype=jnp.int32)
+    wW = 0
+    for rnd in range(n_fill):
+        t0 = time.time()
+        vals = space.sample_train(rng_dr, FL)
+        lp = space.as_dicts(vals)
+        states, goals = fpool.start_round(lp)
+        S = np.zeros((R, FL, OBS_STATE_DIM), np.float32)
+        A = np.zeros((R, FL, ACTION_DIM), np.float32)
+        SN = np.zeros((R, FL, FRAME_DIM), np.float32)
+        lane_h = np.zeros((FL, ctx_dim), np.float32)
+        for t in range(R):
+            if t == T:
+                fpool.begin_record()
+            if t < T:
+                actions = rng_dr.uniform(-1, 1, (FL, ACTION_DIM)).astype(np.float32)
+            else:
+                key, sub = jax.random.split(key)
+                actions = np.asarray(learner0.sample_actions(jnp.asarray(np.concatenate([states, lane_h], -1)),
+                                                             jnp.asarray(goals), sub, 1.0, fill_ids))
+            S[t], A[t] = states, actions
+            states, goals, SN[t] = fpool.step(actions, record=t >= T)
+            if t == T - 1:
+                sw = lambda x: np.swapaxes(x[:T], 0, 1)
+                lane_h = h_of(enc0, sw(S), sw(A), sw(SN), lp)
+        (s, a_, g, rem, lane), stats = fpool.finish_round()
+        assert len(s) == rows_round, (len(s), rows_round)
+        slot0 = rnd * FL
+        rep = insert(rep, jnp.asarray((wW + np.arange(len(s))) % NW), jnp.asarray(s), jnp.asarray(a_),
+                     jnp.asarray(g), jnp.asarray(rem), jnp.asarray(slot0 + lane))
+        wW += len(s)
+        ilen[slot0:slot0 + FL] = R
+        if source == "oracle":
+            otab[slot0:slot0 + FL] = space.rel(vals)
+        if cm is not None:
+            eb = put_inst(eb, slot0 + np.arange(FL), 0, S, A, SN)
+        lens = np.array([x[0] for x in stats])
+        emit(dict(fill_round=rnd + 1, of=n_fill, rows=len(s), written=wW, episodes=len(stats),
+                  ep_len=float(lens.mean()), drop_frac=float(np.mean([x[3] for x in stats])),
+                  collect_hit10=float(np.mean([x[1] < RADIUS for x in stats])), seconds=round(time.time() - t0, 1)))
+    fpool.close()
+    base = (rep, eb, ilen.copy(), otab.copy(), wW)
+    emit(dict(fill_done=True, minutes=round((time.time() - t_fill) / 60, 1), replay_rows=min(wW, NW),
+              instances=IW))
+
+    # ------------------------------------------------------------------------------------- sampling / update
+    def region(key, lo, size, mod, n, rep):
+        """n rows uniform in [lo, lo + size) + jg0's geometric hindsight future offset inside the episode."""
+        k1, k2 = jax.random.split(key)
+        local = jax.random.randint(k1, (n,), 0, size)
+        rows = lo + local
+        remaining = rep["remaining"][rows]
+        u = jax.random.uniform(k2, (n,), minval=1e-8, maxval=1.)
+        log_d = jnp.log(jnp.asarray(max(gamma, 1e-8), jnp.float32))
+        off = jnp.floor(jnp.log1p(u * jnp.expm1(remaining * log_d)) / log_d)
+        off = jnp.clip(off.astype(jnp.int32), 0, remaining - 1)
+        return rows, lo + (local + off) % mod
+
+    def sample(rep, htab, key, spec_a, spec_b, nb):
+        key, ka, kb = jax.random.split(key, 3)
+        rows, slots = region(ka, *spec_a, B - nb, rep)
+        if nb:
+            rb, sb = region(kb, *spec_b, nb, rep)
+            rows, slots = jnp.concatenate([rows, rb]), jnp.concatenate([slots, sb])
+        goals = rep["next_goal_observations"][slots]
+        obs = jnp.concatenate([rep["observations"][rows], htab[rep["inst"][rows]]], -1)
+        return key, dict(observations=obs, actions=rep["actions"][rows], value_goals=goals, actor_goals=goals)
+
+    def _train_chunk(learner, rep, htab, key, spec_a, spec_b, nb):
+        def body(c, _):
+            learner, key = c
+            key, batch = sample(rep, htab, key, spec_a, spec_b, nb)
+            learner, info = learner.update(batch)
+            return (learner, key), info
+        (learner, key), info = jax.lax.scan(body, (learner, key), None, length=chunk_len)
+        return learner, key, jax.tree_util.tree_map(jnp.mean, info)
+
+    train_chunk = jax.jit(_train_chunk, static_argnames=("nb",))
+    i32 = lambda *x: tuple(jnp.int32(v) for v in x)
+    lane_ids = jnp.asarray(np.linspace(0, int(learner0.config["ensemble_collection_lanes"]) - 1, L).astype(int),
+                           jnp.int32)
+    pool = EnvPool(a.env_workers, L, a.seed, cfg.get("sim_overrides"), int(cfg.get("action_latency", 0)),
+                   int(cfg.get("max_timesteps", 7000)), T)
+
+    # ------------------------------------------------------------------------------------------- 2. before
+    for name, params in targets:
+        Rn = results.setdefault(name, dict(params=params, runs={}))
+        if "before" not in Rn:
+            Rn["before"] = evaluate(learner0, enc0, params, "before")
+            emit(dict(target=name, **{k: v for k, v in Rn["before"].items() if k != "per_goal_hit10"}))
+            save()
+
+    # ----------------------------------------------------------------------------------------- 3. conditions
+    def run_condition(cond, tname, tparams, eval_targets, cseed):
+        dr = cond == "append_dr"
+        rep, eb, ilen, otab, wW = base
+        ilen, otab = ilen.copy(), otab.copy()
+        learner, enc = load_policy(), enc0
+        wT, used = 0, 0
+        rng = np.random.default_rng([a.seed, 41, cseed])
+        key = jax.random.PRNGKey(a.seed * 1000 + cseed * 10 + 7)
+        ckey = jax.random.PRNGKey(a.seed * 1000 + cseed * 10 + 8)
+        pool.set_goal_pool(None if dr else lattice[left])
+        hsrc = np.zeros(L, np.int64)                 # instance holding each lane's current pre-roll
+        lane_params = [tparams] * L
+        curves = {n: [] for n, _ in eval_targets}
+        for c in range(C):
+            t0 = time.time()
+            off = (c * cstep) % R
+            inst_ids = IW + (c * cstep // R) * L + np.arange(L)
+            pre_now = (off == 0) if dr else (c == 0)
+            if dr and off == 0:
+                vals = space.sample_train(rng, L)
+                lane_params = space.as_dicts(vals)
+            if pre_now:
+                hsrc = inst_ids.copy()
+            states, goals = pool.start_round(lane_params)
+            S = np.zeros((cstep, L, OBS_STATE_DIM), np.float32)
+            A = np.zeros((cstep, L, ACTION_DIM), np.float32)
+            SN = np.zeros((cstep, L, FRAME_DIM), np.float32)
+            if not pre_now:  # acting h from each lane's pre-roll with the current encoder
+                lane_h = h_of(enc, *(np.asarray(eb[k][jnp.asarray(hsrc), :T]) for k in ("s", "a", "sn")),
+                              lane_params) if cm is not None else h_of(enc, np.zeros((L,)), None, None, lane_params)
+            for t in range(cstep):
+                if pre_now and t == T:
+                    pool.begin_record()
+                if pre_now and t < T:
+                    actions = rng.uniform(-1, 1, (L, ACTION_DIM)).astype(np.float32)
+                else:
+                    key, sub = jax.random.split(key)
+                    actions = np.asarray(learner.sample_actions(
+                        jnp.asarray(np.concatenate([states, lane_h], -1).astype(np.float32)), jnp.asarray(goals), sub,
+                        1.0, lane_ids))
+                S[t], A[t] = states, actions
+                states, goals, SN[t] = pool.step(actions, record=not (pre_now and t < T))
+                if pre_now and t == T - 1:
+                    sw = lambda x: np.swapaxes(x[:T], 0, 1)
+                    lane_h = h_of(enc, sw(S), sw(A), sw(SN), lane_params)
+            (s, a_, g, rem, lane), stats = pool.finish_round()
+            n = len(s)
+            assert n == L * (cstep - (T if pre_now else 0)), (n, cstep, pre_now)
+            used += L * cstep
+            if cond in ("mix", "fresh"):
+                slots = NW + wT + np.arange(n)
+                wT += n
+            else:
+                slots = (wW + np.arange(n)) % NW
+                wW += n
+            rep = insert(rep, jnp.asarray(slots), jnp.asarray(s), jnp.asarray(a_), jnp.asarray(g), jnp.asarray(rem),
+                         jnp.asarray(hsrc[lane].astype(np.int32)))
+            ilen[inst_ids] = off + cstep
+            if source == "oracle":
+                otab[inst_ids] = np.stack([rel(p) for p in lane_params])
+            if cm is not None:
+                eb = put_inst(eb, inst_ids, off, S, A, SN)
+            t_col = time.time() - t0
+
+            # updates: per scan of chunk_len CRL updates, the encoder's share first, then the h table (pretraining)
+            new_valid = int(np.sum(ilen[IW:] >= min_len)) if cm is not None else 0
+            if cond == "mix":
+                spec_a, spec_b, nb = i32(0, min(wW, NW), NW), i32(NW, wT, NT), int(round(B * a.mix_frac))
+                emix = (*i32(0, IW, IW, new_valid), jnp.float32(a.mix_frac))
+            elif cond == "fresh":
+                spec_a, spec_b, nb = i32(NW, wT, NT), i32(0, 1, 1), 0
+                emix = (*i32(IW, new_valid, 0, 1), jnp.float32(0.0))
+            else:
+                spec_a, spec_b, nb = i32(0, min(wW, NW), NW), i32(0, 1, 1), 0
+                emix = (*i32(0, IW + new_valid, 0, 1), jnp.float32(0.0))
+            lens_j = jnp.asarray(ilen)
+            t1 = time.time()
+            infos, einfos = [], []
+            for _ in range(n_scan):
+                key, ke, kh = jax.random.split(key, 3)
+                if enc_train and enc_per_scan > 0:
+                    enc, ei = cm.train_scan(enc, eb, ke, jnp.int32(0), n_steps=enc_per_scan, lengths=lens_j, mix=emix)
+                    einfos.append(ei)
+                htab = cm.h_table(enc, eb, kh) if cm is not None else jnp.asarray(otab)
+                learner, ckey, info = train_chunk(learner, rep, htab, ckey, spec_a, spec_b, nb=nb)
+                infos.append(info)
+            infos = jax.device_get(infos)
+            info = {k: float(np.mean([i[k] for i in infos])) for k in infos[0]} if infos else {}
+            if einfos:
+                einfos = jax.device_get(einfos)
+                info.update({k: float(np.mean([i[k] for i in einfos])) for k in einfos[0]})
+            t_train = time.time() - t1
+            lens = np.array([x[0] for x in stats])
+            common = dict(condition=cond, chunk=c + 1, transitions=used, updates_done=U // C * (c + 1),
+                          episodes=len(stats), ep_len=float(lens.mean()) if len(lens) else 0.0,
+                          collect_hit10=float(np.mean([x[1] < RADIUS for x in stats])) if stats else 0.0,
+                          target_rows=wT, enc_instances_new=new_valid, t_collect=round(t_col, 1),
+                          t_train=round(t_train, 1), **{k: round(v, 5) for k, v in info.items()})
+            for en, ep in eval_targets:
+                ev = evaluate(learner, enc, ep, f"{cond}_chunk{c + 1}")
+                rec = dict(target=en, **common, **{k: v for k, v in ev.items() if k not in ("per_goal_hit10", "tag")})
+                emit(rec)
+                curves[en].append(dict(rec, per_goal_hit10=ev["per_goal_hit10"]))
+        assert used == a.budget, (used, a.budget)
+        return curves
+
+    for ci, cond in enumerate(CONDITIONS):
+        if cond not in todo:
+            continue
+        if cond == "append_dr":
+            curves = run_condition(cond, None, None, targets, 90)
+            for name, _ in targets:
+                results[name]["runs"][cond] = curves[name]
+            save()
+            continue
+        for ti, (name, params) in enumerate(targets):
+            if cond in results[name]["runs"]:
+                continue
+            curves = run_condition(cond, name, params, [(name, params)], 10 * ci + ti)
+            results[name]["runs"][cond] = curves[name]
+            save()
+    emit(dict(all_done=True))
+    pool.close()
+
+
+if __name__ == "__main__":
+    main()
