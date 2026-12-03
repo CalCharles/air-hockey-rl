@@ -66,6 +66,15 @@ def main():
     ap.add_argument("--env-workers", type=int, default=6)
     ap.add_argument("--fill-workers", type=int, default=12)
     ap.add_argument("--eval-only", action="store_true", help="only the before eval (e.g. the specialists)")
+    ap.add_argument("--save-replay", action="store_true",
+                    help="save the warm-up fill (CRL replay + encoder instances) to <out>/warm_replay.npz")
+    ap.add_argument("--load-replay", default=None,
+                    help="warm_replay.npz from an earlier --save-replay run: skip the fill and start from it")
+    ap.add_argument("--pretrain-eval", action="store_true",
+                    help="also evaluate with pretraining's own eval (train_jg0_dr: val_id 1 launch, test_id "
+                         "--pretrain-launches launches, full 5x7 lattice, same seeds) before adapting and during / "
+                         "after append_dr (the buffer sanity check)")
+    ap.add_argument("--pretrain-launches", type=int, default=2, help="test_id launches (pretraining final eval: 2)")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
 
@@ -176,8 +185,47 @@ def main():
         r["per_goal_hit10"] = {int(g): float(hit[gidx == g].mean()) for g in eval_goals}
         return r
 
+    group_seed = dict(val_id=1, test_id=2)  # = train_jg0_dr.run_eval's seeds (pre-roll and launch per set / launch)
+
+    def pretrain_eval(learner, enc, tag, groups=("val_id", "test_id")):
+        """train_jg0_dr's eval on its own held-out sets: every lattice goal, val_id 1 launch (the training-time eval
+        that picked the best checkpoint), test_id a.pretrain_launches launches (the final eval). Same items/seeds."""
+        r = dict(tag=tag)
+        for gname in groups:
+            vals = np.asarray(dr_sets["sets"][gname])
+            launches = 1 if gname == "val_id" else a.pretrain_launches
+            items, set_idx = [], []
+            for si, v in enumerate(vals):
+                pd = space.as_dicts(v)[0]
+                for l in range(launches):
+                    pre_seed = 500_000 + 10_000 * group_seed[gname] + 10 * si + l
+                    for g in lattice:
+                        items.append((g, 900_000 + l, pd, pre_seed))
+                        set_idx.append(si)
+            act = lambda o, g: np.asarray(learner.sample_actions(jnp.asarray(o), jnp.asarray(g)))
+            t0 = time.time()
+            res = pool.evaluate(lambda pre: h_of(enc, pre["s"], pre["a"], pre["sn"], [it[2] for it in items]), act,
+                                items, eval_h, 1)
+            hit = res["min_d"] < RADIUS
+            set_idx = np.array(set_idx)
+            r[gname] = dict(hit10=float(hit.mean()), hit5=float(np.mean(res["min_d"] < 0.05)),
+                            stop=float(res["stop"].mean()), dropped=float(res["dropped"].mean()),
+                            min_dist=float(res["min_d"].mean()), n=int(len(items)),
+                            hit10_per_set=[float(hit[set_idx == si].mean()) for si in range(len(vals))],
+                            seconds=round(time.time() - t0, 1))
+        return r
+
     results = json.loads((out / "results.json").read_text()) if (out / "results.json").exists() else {}
     save = lambda: (out / "results.json").write_text(json.dumps(results))
+
+    pre_path = out / "pretrain_eval.json"  # buffer sanity check: fill stats + pretraining-eval results by tag
+    pre_res = json.loads(pre_path.read_text()) if pre_path.exists() else {}
+
+    def record_pre(r):
+        pre_res[r["tag"]] = r
+        pre_path.write_text(json.dumps(pre_res))
+        emit(dict(pretrain_eval=r["tag"], **{f"{g}_{k}": v for g in ("val_id", "test_id") if g in r
+                                             for k, v in r[g].items() if k != "hit10_per_set"}))
     emit(dict(start=True, run=str(run), source=source, ctx_dim=ctx_dim, encoder=a.encoder if cm else None,
               targets=a.targets, conditions=a.conditions, updates=U, budget=a.budget, chunks=C, lanes=L,
               mix_frac=a.mix_frac, enc_per_scan=enc_per_scan if enc_train else 0, eval_only=a.eval_only))
@@ -229,55 +277,84 @@ def main():
                 for k, v in (("s", S), ("a", A), ("sn", SN))}
 
     # ------------------------------------------------------------------------------- 1. warm-up fill (frozen)
-    t_fill = time.time()
-    fpool = EnvPool(a.fill_workers, FL, a.seed, cfg.get("sim_overrides"), int(cfg.get("action_latency", 0)),
-                    int(cfg.get("max_timesteps", 7000)), T)
-    rng_dr = np.random.default_rng([a.seed, 31, 5])
-    key = jax.random.PRNGKey(a.seed * 7919 + 1)
-    fill_ids = jnp.arange(FL, dtype=jnp.int32)
-    wW = 0
-    for rnd in range(n_fill):
-        t0 = time.time()
-        vals = space.sample_train(rng_dr, FL)
-        lp = space.as_dicts(vals)
-        states, goals = fpool.start_round(lp)
-        S = np.zeros((R, FL, OBS_STATE_DIM), np.float32)
-        A = np.zeros((R, FL, ACTION_DIM), np.float32)
-        SN = np.zeros((R, FL, FRAME_DIM), np.float32)
-        lane_h = np.zeros((FL, ctx_dim), np.float32)
-        for t in range(R):
-            if t == T:
-                fpool.begin_record()
-            if t < T:
-                actions = rng_dr.uniform(-1, 1, (FL, ACTION_DIM)).astype(np.float32)
-            else:
-                key, sub = jax.random.split(key)
-                actions = np.asarray(learner0.sample_actions(jnp.asarray(np.concatenate([states, lane_h], -1)),
-                                                             jnp.asarray(goals), sub, 1.0, fill_ids))
-            S[t], A[t] = states, actions
-            states, goals, SN[t] = fpool.step(actions, record=t >= T)
-            if t == T - 1:
-                sw = lambda x: np.swapaxes(x[:T], 0, 1)
-                lane_h = h_of(enc0, sw(S), sw(A), sw(SN), lp)
-        (s, a_, g, rem, lane), stats = fpool.finish_round()
-        assert len(s) == rows_round, (len(s), rows_round)
-        slot0 = rnd * FL
-        rep = insert(rep, jnp.asarray((wW + np.arange(len(s))) % NW), jnp.asarray(s), jnp.asarray(a_),
-                     jnp.asarray(g), jnp.asarray(rem), jnp.asarray(slot0 + lane))
-        wW += len(s)
-        ilen[slot0:slot0 + FL] = R
-        if source == "oracle":
-            otab[slot0:slot0 + FL] = space.rel(vals)
+    replay_file = out / "warm_replay.npz"
+    if a.load_replay:
+        t_load = time.time()
+        z = np.load(a.load_replay)
+        meta = json.loads(str(z["meta"]))
+        assert meta["run"] == str(run) and meta["checkpoint"] == a.checkpoint, (meta, str(run))
+        assert z["rep_observations"].shape[0] == NW + NT and len(z["ilen"]) == IT, "budget / lanes differ"
+        rep = {k: jnp.asarray(z[f"rep_{k}"]) for k in rep}
         if cm is not None:
-            eb = put_inst(eb, slot0 + np.arange(FL), 0, S, A, SN)
-        lens = np.array([x[0] for x in stats])
-        emit(dict(fill_round=rnd + 1, of=n_fill, rows=len(s), written=wW, episodes=len(stats),
-                  ep_len=float(lens.mean()), drop_frac=float(np.mean([x[3] for x in stats])),
-                  collect_hit10=float(np.mean([x[1] < RADIUS for x in stats])), seconds=round(time.time() - t0, 1)))
-    fpool.close()
+            eb = {k: jnp.asarray(z[f"eb_{k}"]) for k in eb}
+        ilen, otab, wW = z["ilen"].copy(), z["otab"].copy(), int(meta["written"])
+        fill_stats = meta["fill_stats"]
+        emit(dict(replay_loaded=str(a.load_replay), written=wW, seconds=round(time.time() - t_load, 1)))
+    else:
+        fill_stats = []
+        t_fill = time.time()
+        fpool = EnvPool(a.fill_workers, FL, a.seed, cfg.get("sim_overrides"), int(cfg.get("action_latency", 0)),
+                        int(cfg.get("max_timesteps", 7000)), T)
+        rng_dr = np.random.default_rng([a.seed, 31, 5])
+        key = jax.random.PRNGKey(a.seed * 7919 + 1)
+        fill_ids = jnp.arange(FL, dtype=jnp.int32)
+        wW = 0
+        for rnd in range(n_fill):
+            t0 = time.time()
+            vals = space.sample_train(rng_dr, FL)
+            lp = space.as_dicts(vals)
+            states, goals = fpool.start_round(lp)
+            S = np.zeros((R, FL, OBS_STATE_DIM), np.float32)
+            A = np.zeros((R, FL, ACTION_DIM), np.float32)
+            SN = np.zeros((R, FL, FRAME_DIM), np.float32)
+            lane_h = np.zeros((FL, ctx_dim), np.float32)
+            for t in range(R):
+                if t == T:
+                    fpool.begin_record()
+                if t < T:
+                    actions = rng_dr.uniform(-1, 1, (FL, ACTION_DIM)).astype(np.float32)
+                else:
+                    key, sub = jax.random.split(key)
+                    actions = np.asarray(learner0.sample_actions(jnp.asarray(np.concatenate([states, lane_h], -1)),
+                                                                 jnp.asarray(goals), sub, 1.0, fill_ids))
+                S[t], A[t] = states, actions
+                states, goals, SN[t] = fpool.step(actions, record=t >= T)
+                if t == T - 1:
+                    sw = lambda x: np.swapaxes(x[:T], 0, 1)
+                    lane_h = h_of(enc0, sw(S), sw(A), sw(SN), lp)
+            (s, a_, g, rem, lane), stats = fpool.finish_round()
+            assert len(s) == rows_round, (len(s), rows_round)
+            slot0 = rnd * FL
+            rep = insert(rep, jnp.asarray((wW + np.arange(len(s))) % NW), jnp.asarray(s), jnp.asarray(a_),
+                         jnp.asarray(g), jnp.asarray(rem), jnp.asarray(slot0 + lane))
+            wW += len(s)
+            ilen[slot0:slot0 + FL] = R
+            if source == "oracle":
+                otab[slot0:slot0 + FL] = space.rel(vals)
+            if cm is not None:
+                eb = put_inst(eb, slot0 + np.arange(FL), 0, S, A, SN)
+            lens = np.array([x[0] for x in stats])
+            fill_stats.append(dict(fill_round=rnd + 1, of=n_fill, rows=len(s), written=wW, episodes=len(stats),
+                      ep_len=float(lens.mean()), drop_frac=float(np.mean([x[3] for x in stats])),
+                      collect_hit10=float(np.mean([x[1] < RADIUS for x in stats])), seconds=round(time.time() - t0, 1)))
+            emit(fill_stats[-1])
+        fpool.close()
+        emit(dict(fill_done=True, minutes=round((time.time() - t_fill) / 60, 1), replay_rows=min(wW, NW),
+                  instances=IW))
+        if a.save_replay:
+            t_save = time.time()
+            meta = dict(run=str(run), checkpoint=a.checkpoint, written=wW, fill_stats=fill_stats, seed=a.seed,
+                        fill_lanes=FL, fill_rounds=n_fill, budget=NT)
+            tmp = out / "warm_replay.tmp.npz"
+            np.savez(tmp, meta=json.dumps(meta), ilen=ilen, otab=otab,
+                     **{f"rep_{k}": np.asarray(v) for k, v in rep.items()},
+                     **({f"eb_{k}": np.asarray(v) for k, v in eb.items()} if cm is not None else {}))
+            tmp.replace(replay_file)
+            emit(dict(replay_saved=str(replay_file), mb=round(replay_file.stat().st_size / 2**20),
+                      seconds=round(time.time() - t_save, 1)))
+    pre_res["fill_stats"] = fill_stats
+    pre_path.write_text(json.dumps(pre_res))
     base = (rep, eb, ilen.copy(), otab.copy(), wW)
-    emit(dict(fill_done=True, minutes=round((time.time() - t_fill) / 60, 1), replay_rows=min(wW, NW),
-              instances=IW))
 
     # ------------------------------------------------------------------------------------- sampling / update
     def region(key, lo, size, mod, n, rep):
@@ -325,6 +402,8 @@ def main():
             Rn["before"] = evaluate(learner0, enc0, params, "before")
             emit(dict(target=name, **{k: v for k, v in Rn["before"].items() if k != "per_goal_hit10"}))
             save()
+    if a.pretrain_eval and "before" not in pre_res:
+        record_pre(pretrain_eval(learner0, enc0, "before"))
 
     # ----------------------------------------------------------------------------------------- 3. conditions
     def run_condition(cond, tname, tparams, eval_targets, cseed):
@@ -430,6 +509,10 @@ def main():
                 rec = dict(target=en, **common, **{k: v for k, v in ev.items() if k not in ("per_goal_hit10", "tag")})
                 emit(rec)
                 curves[en].append(dict(rec, per_goal_hit10=ev["per_goal_hit10"]))
+            if dr and a.pretrain_eval:  # buffer sanity check: pretraining's eval while training on the source sims
+                last = c == C - 1
+                record_pre(pretrain_eval(learner, enc, f"{cond}_chunk{c + 1}",
+                                         ("val_id", "test_id") if last else ("val_id",)))
         assert used == a.budget, (used, a.budget)
         return curves
 
