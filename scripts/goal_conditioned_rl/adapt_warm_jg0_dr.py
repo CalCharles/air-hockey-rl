@@ -75,6 +75,11 @@ def main():
                          "--pretrain-launches launches, full 5x7 lattice, same seeds) before adapting and during / "
                          "after append_dr (the buffer sanity check)")
     ap.add_argument("--pretrain-launches", type=int, default=2, help="test_id launches (pretraining final eval: 2)")
+    ap.add_argument("--all-targets", action="store_true", help="use every target in --targets-file (ignores --targets)")
+    ap.add_argument("--matched-control", action="store_true",
+                    help="many-target mode: per target, the adapted conditions and a no-target control (append_dr) "
+                         "with its own seed, run back to back; each evaluated on that target only")
+    ap.add_argument("--final-eval-only", action="store_true", help="evaluate only after the last chunk (and before)")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
 
@@ -127,7 +132,8 @@ def main():
         "DR space differs from pretraining"
     rel = lambda d: space.rel(np.array([d[k] for k in PARAMS])).astype(np.float32)
     spec = json.loads(Path(a.targets_file).read_text())
-    targets = [(name, {k: float(spec[name]["params"][k]) for k in PARAMS}) for name in a.targets]
+    names = sorted(spec) if a.all_targets else a.targets
+    targets = [(name, {k: float(spec[name]["params"][k]) for k in PARAMS}) for name in names]
 
     # ------------------------------------------------------------------------------------- policy + encoder
     def load_policy():
@@ -504,6 +510,9 @@ def main():
                           collect_hit10=float(np.mean([x[1] < RADIUS for x in stats])) if stats else 0.0,
                           target_rows=wT, enc_instances_new=new_valid, t_collect=round(t_col, 1),
                           t_train=round(t_train, 1), **{k: round(v, 5) for k, v in info.items()})
+            if a.final_eval_only and c < C - 1:
+                emit(dict(target=eval_targets[0][0] if len(eval_targets) == 1 else None, **common))
+                continue
             for en, ep in eval_targets:
                 ev = evaluate(learner, enc, ep, f"{cond}_chunk{c + 1}")
                 rec = dict(target=en, **common, **{k: v for k, v in ev.items() if k not in ("per_goal_hit10", "tag")})
@@ -515,6 +524,21 @@ def main():
                                          ("val_id", "test_id") if last else ("val_id",)))
         assert used == a.budget, (used, a.budget)
         return curves
+
+    if a.matched_control:  # per target: each requested condition with its own seed, the control included
+        for ti, (name, params) in enumerate(targets):
+            for ci, cond in enumerate(CONDITIONS):
+                if cond not in a.conditions or cond in results[name]["runs"]:
+                    continue
+                t0 = time.time()
+                curves = run_condition(cond, name, params, [(name, params)], 1000 * ci + ti)
+                results[name]["runs"][cond] = curves[name]
+                save()
+                emit(dict(target_done=name, condition=cond, index=ti, of=len(targets),
+                          minutes=round((time.time() - t0) / 60, 2)))
+        emit(dict(all_done=True))
+        pool.close()
+        return
 
     for ci, cond in enumerate(CONDITIONS):
         if cond not in todo:
