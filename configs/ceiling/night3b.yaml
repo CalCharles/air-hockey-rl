@@ -1,0 +1,59 @@
+# Round 3b: as night3 (side shaping, coef 1.0) but the actor is frozen for the first 100k steps (actor_learning_starts)
+# so the critic warms up on the warm-started policy's own data first; round-2 polish showed fine-tuning degrades good starts.
+name: night3b
+base_args: configs/ceiling/base_td3_hist4.yaml
+target_config: configs/new_juggle/sysid_v2_hist4_realplant.yaml
+seeds:
+- 0
+variants:
+- name: side10_als100k
+  trainer: scripts.rma.train_base_policy
+  args:
+    train_every_steps: 32
+    q_updates: 8
+    actor_updates_per_iteration: 2
+    gamma: 0.995
+    actor_pre_tanh_penalty: 0.001
+    total_timesteps: 1200000
+    rma_mode: history_privileged
+    rma_latent_dim: 8
+    history_len: 50
+    step_features: latest_frame
+    history_embed_dim: 32
+    history_conv_channels: 32
+    eval_param_seed: 12345
+    action_latency_steps: 2
+    shape_edge_coef: 0.5
+    shape_edge_term_margin: 0.03
+    shape_weak_coef: 3.0
+    shape_pout_coef: 2.0
+    full_checkpoint_load: weights_only
+    exploration_pre_learning_action_source: policy
+    exploration_primitive_chance_start: 0.05
+    checkpoint_interval: 50000
+    shape_side_coef: 1.0
+    shape_side_min: 0.27
+    shape_side_ref: 0.06
+    actor_learning_starts: 100000
+  sim:
+    max_timesteps: 2000
+    random_variables:
+    - paddle_density
+    - puck_damping
+    - gravity
+    random_variable_ranges:
+      paddle_density:
+      - 2250.0
+      - 3750.0
+      puck_damping:
+      - 0.0825
+      - 0.1375
+      gravity:
+      - -0.9125
+      - -0.5475
+  seeds:
+  - 0
+  - 1
+  init_from:
+    0: runs/ceiling/realplant_screen2/ft_edgefix_s1
+    1: runs/ceiling/night1b/c_edgefix_t03_noise05_s1/checkpoint_1600000

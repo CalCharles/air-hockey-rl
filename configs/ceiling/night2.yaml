@@ -1,0 +1,65 @@
+# Overnight round 2 on the new sim (sim untouched, training cap 2000): 'polish' the best round-0/1 policies with a
+# low LR (actor 5e-5, critic 3e-4), low exploration (0.05 / target noise 0.1) and batch 1024, 1M steps, term03 shaping.
+# Round 1 showed large checkpoint-to-checkpoint swings, so this targets policy stability; 50k checkpoints for weight averaging.
+name: night2
+base_args: configs/ceiling/base_td3_hist4.yaml
+target_config: configs/new_juggle/sysid_v2_hist4_realplant.yaml
+seeds:
+- 0
+variants:
+- name: polish
+  trainer: scripts.rma.train_base_policy
+  args:
+    train_every_steps: 32
+    q_updates: 8
+    actor_updates_per_iteration: 2
+    gamma: 0.995
+    actor_pre_tanh_penalty: 0.001
+    total_timesteps: 1000000
+    rma_mode: history_privileged
+    rma_latent_dim: 8
+    history_len: 50
+    step_features: latest_frame
+    history_embed_dim: 32
+    history_conv_channels: 32
+    eval_param_seed: 12345
+    action_latency_steps: 2
+    shape_edge_coef: 0.5
+    shape_edge_term_margin: 0.03
+    shape_weak_coef: 3.0
+    shape_pout_coef: 2.0
+    full_checkpoint_load: weights_only
+    exploration_pre_learning_action_source: policy
+    exploration_primitive_chance_start: 0.05
+    policy_lr: 5.0e-05
+    q_lr: 0.0003
+    exploration_noise: 0.05
+    policy_noise: 0.1
+    batch_size: 1024
+    checkpoint_interval: 50000
+  sim:
+    max_timesteps: 2000
+    random_variables:
+    - paddle_density
+    - puck_damping
+    - gravity
+    random_variable_ranges:
+      paddle_density:
+      - 2250.0
+      - 3750.0
+      puck_damping:
+      - 0.0825
+      - 0.1375
+      gravity:
+      - -0.9125
+      - -0.5475
+  seeds:
+  - 0
+  - 1
+  - 2
+  - 3
+  init_from:
+    0: runs/ceiling/realplant_screen2/ft_edgefix_s1
+    1: runs/ceiling/night1b/c_edgefix_t03_noise05_s1/checkpoint_1600000
+    2: runs/ceiling/night1/ft_term03_nopretanh_s1
+    3: runs/ceiling/realplant_screen2/ft_edgefix_s0/checkpoint_1400000

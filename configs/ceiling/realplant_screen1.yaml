@@ -1,0 +1,39 @@
+# Ceiling recipes retrained on the real-plant proxy sim (configs/new_juggle/sysid_v2_hist4_realplant.yaml:
+# no 25 ms obs-delay sub-stepping, pid_kp x1.2) with 2 control steps of action latency, which together match
+# the logged real-robot paddle (scripts/analysis/replay_real_actions.py). dribble = final_privcritic_pretanh,
+# term03 = strike_term03 shaping, dribble_dr = dribble with physics DR actually on (domain_random: true; the earlier ceiling runs listed DR ranges but trained with it off) over paddle_density, puck_damping, gravity and pid_kp +-25 %. 3 seeds each, 3M steps.
+name: realplant_screen1
+base_args: configs/ceiling/base_td3_hist4.yaml
+target_config: configs/new_juggle/sysid_v2_hist4_realplant.yaml
+seeds: [0]
+variants:
+- name: dribble
+  trainer: scripts.rma.train_base_policy
+  args: &id002 {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, actor_pre_tanh_penalty: 0.001, total_timesteps: 3000000, rma_mode: history_privileged, rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32, history_conv_channels: 32, eval_param_seed: 12345, action_latency_steps: 2}
+  sim: &id001
+    max_timesteps: 2000
+    random_variables: [paddle_density, puck_damping, gravity]
+    random_variable_ranges:
+      paddle_density: &id003 [2250.0, 3750.0]
+      puck_damping: &id004 [0.0825, 0.1375]
+      gravity: &id005 [-0.9125, -0.5475]
+  seeds: [0, 1, 2]
+- name: term03
+  trainer: scripts.rma.train_base_policy
+  args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, actor_pre_tanh_penalty: 0.001, total_timesteps: 3000000, rma_mode: history_privileged, rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32, history_conv_channels: 32, eval_param_seed: 12345, action_latency_steps: 2, shape_edge_coef: 0.5, shape_edge_term_margin: 0.03, shape_weak_coef: 3.0,
+    shape_pout_coef: 2.0}
+  sim: *id001
+  seeds: [0, 1, 2]
+- name: dribble_dr
+  trainer: scripts.rma.train_base_policy
+  args: *id002
+  sim:
+    max_timesteps: 2000
+    domain_random: true
+    random_variables: [paddle_density, puck_damping, gravity, pid_kp]
+    random_variable_ranges:
+      paddle_density: *id003
+      puck_damping: *id004
+      gravity: *id005
+      pid_kp: [6778.5, 11297.5]
+  seeds: [0, 1, 2]

@@ -1,0 +1,119 @@
+# Slower-play screen 2: slow_screen1 showed puck exit 3.0-3.5 m/s survives 84-94 % at 10k but the paddle slowed to
+# 0.3-0.4 m/s. Keep the exit band (pout bonus capped at 3.0, fast penalty above 3.3/3.5) and require a real swing:
+# weak-contact penalty 5 below 0.4 m/s and/or a paddle-speed bonus (hit). Also a 4000-step training cap and a seed-1
+# repeat of slow_screen1 p25_f35. Base: term03 edge rules. 3M steps.
+name: slow_screen2
+base_args: configs/ceiling/base_td3_hist4.yaml
+seeds: [0]
+variants:
+- name: b33_w5v04
+  trainer: scripts.rma.train_base_policy
+  args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, actor_pre_tanh_penalty: 0.001, total_timesteps: 3000000, rma_mode: history_privileged, rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32, history_conv_channels: 32, eval_param_seed: 12345, shape_edge_coef: 0.5, shape_edge_term_margin: 0.03, shape_pout_coef: 2.0, shape_pout_ref: 3.0,
+    shape_fast_coef: 3.0, shape_fast_min: 3.3, shape_fast_ref: 1.0, shape_weak_coef: 5.0, shape_weak_vmin: 0.4}
+  sim:
+    max_timesteps: 2000
+    random_variables: [paddle_density, puck_damping, gravity]
+    random_variable_ranges:
+      paddle_density: [2250.0, 3750.0]
+      puck_damping: [0.0825, 0.1375]
+      gravity: [-0.9125, -0.5475]
+- name: b33_w5v04_hit1
+  trainer: scripts.rma.train_base_policy
+  args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, actor_pre_tanh_penalty: 0.001, total_timesteps: 3000000, rma_mode: history_privileged, rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32, history_conv_channels: 32, eval_param_seed: 12345, shape_edge_coef: 0.5, shape_edge_term_margin: 0.03, shape_pout_coef: 2.0, shape_pout_ref: 3.0,
+    shape_fast_coef: 3.0, shape_fast_min: 3.3, shape_fast_ref: 1.0, shape_weak_coef: 5.0, shape_weak_vmin: 0.4, shape_hit_coef: 1.0, shape_hit_vref: 0.6}
+  sim:
+    max_timesteps: 2000
+    random_variables: [paddle_density, puck_damping, gravity]
+    random_variable_ranges:
+      paddle_density: [2250.0, 3750.0]
+      puck_damping: [0.0825, 0.1375]
+      gravity: [-0.9125, -0.5475]
+- name: b35_w5v04
+  trainer: scripts.rma.train_base_policy
+  args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, actor_pre_tanh_penalty: 0.001, total_timesteps: 3000000, rma_mode: history_privileged, rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32, history_conv_channels: 32, eval_param_seed: 12345, shape_edge_coef: 0.5, shape_edge_term_margin: 0.03, shape_pout_coef: 2.0, shape_pout_ref: 3.0,
+    shape_fast_coef: 3.0, shape_fast_min: 3.5, shape_fast_ref: 1.0, shape_weak_coef: 5.0, shape_weak_vmin: 0.4}
+  sim:
+    max_timesteps: 2000
+    random_variables: [paddle_density, puck_damping, gravity]
+    random_variable_ranges:
+      paddle_density: [2250.0, 3750.0]
+      puck_damping: [0.0825, 0.1375]
+      gravity: [-0.9125, -0.5475]
+- name: b35_w5v04_hit1
+  trainer: scripts.rma.train_base_policy
+  args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, actor_pre_tanh_penalty: 0.001, total_timesteps: 3000000, rma_mode: history_privileged, rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32, history_conv_channels: 32, eval_param_seed: 12345, shape_edge_coef: 0.5, shape_edge_term_margin: 0.03, shape_pout_coef: 2.0, shape_pout_ref: 3.0,
+    shape_fast_coef: 3.0, shape_fast_min: 3.5, shape_fast_ref: 1.0, shape_weak_coef: 5.0, shape_weak_vmin: 0.4, shape_hit_coef: 1.0, shape_hit_vref: 0.6}
+  sim:
+    max_timesteps: 2000
+    random_variables: [paddle_density, puck_damping, gravity]
+    random_variable_ranges:
+      paddle_density: [2250.0, 3750.0]
+      puck_damping: [0.0825, 0.1375]
+      gravity: [-0.9125, -0.5475]
+- name: p25_f35_w5v04
+  trainer: scripts.rma.train_base_policy
+  args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, actor_pre_tanh_penalty: 0.001, total_timesteps: 3000000, rma_mode: history_privileged, rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32, history_conv_channels: 32, eval_param_seed: 12345, shape_edge_coef: 0.5, shape_edge_term_margin: 0.03, shape_pout_coef: 2.0, shape_pout_ref: 2.5,
+    shape_fast_coef: 2.0, shape_fast_min: 3.5, shape_weak_coef: 5.0, shape_weak_vmin: 0.4}
+  sim:
+    max_timesteps: 2000
+    random_variables: [paddle_density, puck_damping, gravity]
+    random_variable_ranges:
+      paddle_density: [2250.0, 3750.0]
+      puck_damping: [0.0825, 0.1375]
+      gravity: [-0.9125, -0.5475]
+- name: p25_f35_hit1
+  trainer: scripts.rma.train_base_policy
+  args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, actor_pre_tanh_penalty: 0.001, total_timesteps: 3000000, rma_mode: history_privileged, rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32, history_conv_channels: 32, eval_param_seed: 12345, shape_edge_coef: 0.5, shape_edge_term_margin: 0.03, shape_pout_coef: 2.0, shape_pout_ref: 2.5,
+    shape_fast_coef: 2.0, shape_fast_min: 3.5, shape_weak_coef: 3.0, shape_hit_coef: 1.0, shape_hit_vref: 0.6}
+  sim:
+    max_timesteps: 2000
+    random_variables: [paddle_density, puck_damping, gravity]
+    random_variable_ranges:
+      paddle_density: [2250.0, 3750.0]
+      puck_damping: [0.0825, 0.1375]
+      gravity: [-0.9125, -0.5475]
+- name: b33_w3
+  trainer: scripts.rma.train_base_policy
+  args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, actor_pre_tanh_penalty: 0.001, total_timesteps: 3000000, rma_mode: history_privileged, rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32, history_conv_channels: 32, eval_param_seed: 12345, shape_edge_coef: 0.5, shape_edge_term_margin: 0.03, shape_pout_coef: 2.0, shape_pout_ref: 3.0,
+    shape_fast_coef: 3.0, shape_fast_min: 3.3, shape_fast_ref: 1.0, shape_weak_coef: 3.0}
+  sim:
+    max_timesteps: 2000
+    random_variables: [paddle_density, puck_damping, gravity]
+    random_variable_ranges:
+      paddle_density: [2250.0, 3750.0]
+      puck_damping: [0.0825, 0.1375]
+      gravity: [-0.9125, -0.5475]
+- name: p25_f35_cap4k
+  trainer: scripts.rma.train_base_policy
+  args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, actor_pre_tanh_penalty: 0.001, total_timesteps: 3000000, rma_mode: history_privileged, rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32, history_conv_channels: 32, eval_param_seed: 12345, shape_edge_coef: 0.5, shape_edge_term_margin: 0.03, shape_pout_coef: 2.0, shape_pout_ref: 2.5,
+    shape_fast_coef: 2.0, shape_fast_min: 3.5, shape_weak_coef: 3.0}
+  sim:
+    max_timesteps: 4000
+    random_variables: [paddle_density, puck_damping, gravity]
+    random_variable_ranges:
+      paddle_density: [2250.0, 3750.0]
+      puck_damping: [0.0825, 0.1375]
+      gravity: [-0.9125, -0.5475]
+- name: b33_w5v04_cap4k
+  trainer: scripts.rma.train_base_policy
+  args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, actor_pre_tanh_penalty: 0.001, total_timesteps: 3000000, rma_mode: history_privileged, rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32, history_conv_channels: 32, eval_param_seed: 12345, shape_edge_coef: 0.5, shape_edge_term_margin: 0.03, shape_pout_coef: 2.0, shape_pout_ref: 3.0,
+    shape_fast_coef: 3.0, shape_fast_min: 3.3, shape_fast_ref: 1.0, shape_weak_coef: 5.0, shape_weak_vmin: 0.4}
+  sim:
+    max_timesteps: 4000
+    random_variables: [paddle_density, puck_damping, gravity]
+    random_variable_ranges:
+      paddle_density: [2250.0, 3750.0]
+      puck_damping: [0.0825, 0.1375]
+      gravity: [-0.9125, -0.5475]
+- name: p25_f35
+  trainer: scripts.rma.train_base_policy
+  args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, actor_pre_tanh_penalty: 0.001, total_timesteps: 3000000, rma_mode: history_privileged, rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32, history_conv_channels: 32, eval_param_seed: 12345, shape_edge_coef: 0.5, shape_edge_term_margin: 0.03, shape_pout_coef: 2.0, shape_pout_ref: 2.5,
+    shape_fast_coef: 2.0, shape_fast_min: 3.5, shape_weak_coef: 3.0}
+  sim:
+    max_timesteps: 2000
+    random_variables: [paddle_density, puck_damping, gravity]
+    random_variable_ranges:
+      paddle_density: [2250.0, 3750.0]
+      puck_damping: [0.0825, 0.1375]
+      gravity: [-0.9125, -0.5475]
+  seeds: [1]

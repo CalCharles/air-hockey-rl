@@ -1,0 +1,36 @@
+# Phase 1 screen: TD3 recipe factors on the target sim, one seed each.
+# Control = the existing hist4 baselines (episode-end updates, cap 250, gamma 0.975).
+# Every variant updates every 32 env steps (8 critic + 2 actor updates; ~2x the
+# baseline's per-step rate at its ~200-step episodes) so the update rate does not
+# depend on episode length. Variant 1 isolates that cadence change.
+name: phase1_screen
+base_args: configs/ceiling/base_td3_hist4.yaml
+seeds: [0]
+common_args: &step
+  train_every_steps: 32
+  q_updates: 8
+  actor_updates_per_iteration: 2
+variants:
+  - name: step_cap250_g0975
+    args: {<<: *step}
+  - name: step_cap2000_g0975
+    args: {<<: *step}
+    sim: {max_timesteps: 2000}
+  - name: step_cap2000_g099
+    args: {<<: *step, gamma: 0.99}
+    sim: {max_timesteps: 2000}
+  - name: step_cap2000_g0995
+    args: {<<: *step, gamma: 0.995}
+    sim: {max_timesteps: 2000}
+  - name: step_cap2000_g099_shaped
+    args: {<<: *step, gamma: 0.99}
+    sim: {max_timesteps: 2000, enable_survival_bonus: true, survival_bonus_per_step: 0.25, puck_loss_penalty: 5.0}
+  - name: step_cap2000_g099_big
+    args: {<<: *step, gamma: 0.99, agent_hidden_layer_size: 256, q_hidden_layer_size: 256}
+    sim: {max_timesteps: 2000}
+  - name: step_cap2000_g099_utd4
+    args: {<<: *step, gamma: 0.99, q_updates: 32, actor_updates_per_iteration: 8}
+    sim: {max_timesteps: 2000}
+  - name: step_cap2000_g099_noper
+    args: {<<: *step, gamma: 0.99, per_enabled: false}
+    sim: {max_timesteps: 2000}

@@ -1,0 +1,12 @@
+# hist50 trained for 4M steps instead of 2M (policies were still improving at 2M).
+name: hist50_4m
+base_args: configs/ceiling/base_td3_hist4.yaml
+seeds: [0]
+variants:
+  - name: hist50_4m
+    trainer: scripts.rma.train_base_policy
+    args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, total_timesteps: 4000000, rma_mode: history,
+           rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32,
+           history_conv_channels: 32, eval_param_seed: 12345}
+    sim: {max_timesteps: 2000, random_variables: [paddle_density, puck_damping, gravity],
+          random_variable_ranges: {paddle_density: [2250., 3750.], puck_damping: [0.0825, 0.1375], gravity: [-0.9125, -0.5475]}}

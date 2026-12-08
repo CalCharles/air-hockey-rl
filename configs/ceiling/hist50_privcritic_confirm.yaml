@@ -1,0 +1,12 @@
+# Extra training seeds for phase2_gpu0's hist50_privcritic (seed 0 there: 2000/2000 on all 32 selection episodes).
+name: hist50_privcritic_confirm
+base_args: configs/ceiling/base_td3_hist4.yaml
+seeds: [1, 2]
+variants:
+  - name: hist50_privcritic
+    trainer: scripts.rma.train_base_policy
+    args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.995, rma_mode: history_privileged,
+           rma_latent_dim: 8, history_len: 50, step_features: latest_frame, history_embed_dim: 32,
+           history_conv_channels: 32, eval_param_seed: 12345}
+    sim: {max_timesteps: 2000, random_variables: [paddle_density, puck_damping, gravity],
+          random_variable_ranges: {paddle_density: [2250., 3750.], puck_damping: [0.0825, 0.1375], gravity: [-0.9125, -0.5475]}}

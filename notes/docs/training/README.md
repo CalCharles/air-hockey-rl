@@ -36,6 +36,7 @@ A reader picking which YAML to use should start with the doc closest to their go
 
 | Doc | When to use |
 |-----|-------------|
+| [`td3-juggling-design-decisions.md`](td3-juggling-design-decisions.md) | Map of every sim, perception, observation, DR, algorithm, exploration and training decision behind TD3 juggling, with the evidence for each and the sim config history |
 | [`residual-rl-recipe.md`](residual-rl-recipe.md) | Residual fine-tune for sim2sim or sim2real (must read before launching) |
 | [`sim2sim.md`](sim2sim.md) | Cross-sim transfer testing protocol |
 | [`rma-baseline.md`](rma-baseline.md) | RMA (Rapid Motor Adaptation) sim2real baseline on the canonical DR with TD3: two-phase recipe, fidelity to the paper, TD3-vs-PPO assessment, latent-fit + paired policy metrics (`scripts/rma/`) |

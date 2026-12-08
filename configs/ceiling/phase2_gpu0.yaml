@@ -1,0 +1,49 @@
+# Phase 2, first batch (GPU 0): memory, privileged critic, less exploration, slower learning.
+# Shared base: Phase 1's fixed-step cadence, 2,000-step training cap, gamma 0.995.
+# The history variants need random_variables in the sim config for the RMA trainer's
+# bookkeeping; they are inert because domain_random stays off.
+name: phase2_gpu0
+base_args: configs/ceiling/base_td3_hist4.yaml
+seeds: [0]
+variants:
+  - name: hist50
+    trainer: scripts.rma.train_base_policy
+    args: &hist
+      train_every_steps: 32
+      q_updates: 8
+      actor_updates_per_iteration: 2
+      gamma: 0.995
+      rma_mode: history
+      rma_latent_dim: 8
+      history_len: 50
+      step_features: latest_frame
+      history_embed_dim: 32
+      history_conv_channels: 32
+      eval_param_seed: 12345
+    sim: &histsim
+      max_timesteps: 2000
+      random_variables: [paddle_density, puck_damping, gravity]
+      random_variable_ranges: {paddle_density: [2250., 3750.], puck_damping: [0.0825, 0.1375], gravity: [-0.9125, -0.5475]}
+  - name: hist50_privcritic
+    trainer: scripts.rma.train_base_policy
+    args: {<<: *hist, rma_mode: history_privileged}
+    sim: *histsim
+  - name: lowexplore
+    args:
+      train_every_steps: 32
+      q_updates: 8
+      actor_updates_per_iteration: 2
+      gamma: 0.995
+      exploration_primitive_chance: 0.01
+      exploration_primitive_chance_start: 0.05
+      exploration_noise: 0.05
+    sim: {max_timesteps: 2000}
+  - name: slowlr
+    args:
+      train_every_steps: 32
+      q_updates: 8
+      actor_updates_per_iteration: 2
+      gamma: 0.995
+      policy_lr: 0.0001
+      q_lr: 0.0003
+    sim: {max_timesteps: 2000}

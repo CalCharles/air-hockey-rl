@@ -1,0 +1,12 @@
+# Privileged teacher: the actor and critic also see the true puck/paddle state
+# (not deployable). Measures what this sim allows with perfect sensing; the gap to
+# the observation-only policies is the cost of sensing. Recipe = best Phase 1 screen
+# variant (cap 2000, gamma 0.99, PER off).
+name: teacher
+base_args: configs/ceiling/base_td3_hist4.yaml
+seeds: [0]
+variants:
+  - name: teacher_g099_noper
+    args: {teacher_true_state: true, train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2,
+           gamma: 0.99, per_enabled: false}
+    sim: {max_timesteps: 2000}

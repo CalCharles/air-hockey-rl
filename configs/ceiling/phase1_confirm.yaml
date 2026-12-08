@@ -1,0 +1,9 @@
+# Phase 1 confirm: extra training seeds for the best Phase 1 screen recipe (cap 2000, gamma 0.99),
+# identical to phase1_screen's step_cap2000_g099 (seed 0 there).
+name: phase1_confirm
+base_args: configs/ceiling/base_td3_hist4.yaml
+seeds: [1, 2]
+variants:
+  - name: step_cap2000_g099
+    args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.99}
+    sim: {max_timesteps: 2000}

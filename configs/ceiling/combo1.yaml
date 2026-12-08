@@ -1,0 +1,9 @@
+# Combination of the Phase 1/2 screen winners: cap 2000, gamma 0.99, PER off, low exploration.
+name: combo1
+base_args: configs/ceiling/base_td3_hist4.yaml
+seeds: [0, 1]
+variants:
+  - name: g099_noper_lowexplore
+    args: {train_every_steps: 32, q_updates: 8, actor_updates_per_iteration: 2, gamma: 0.99, per_enabled: false,
+           exploration_primitive_chance: 0.01, exploration_primitive_chance_start: 0.05, exploration_noise: 0.05}
+    sim: {max_timesteps: 2000}
