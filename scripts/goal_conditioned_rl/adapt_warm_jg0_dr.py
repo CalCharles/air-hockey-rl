@@ -37,6 +37,7 @@ import argparse
 import json
 import os
 import time
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -81,6 +82,12 @@ def main():
                          "with its own seed, run back to back; each evaluated on that target only")
     ap.add_argument("--final-eval-only", action="store_true", help="evaluate only after the last chunk (and before)")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--residual-scale", type=float, default=0.0,
+                    help="spec 11.3: > 0 freezes the base actor and trains a zero-init residual actor (residual_ctx.py)")
+    ap.add_argument("--critic", default="existing", choices=["existing", "fresh"],
+                    help="with --residual-scale: keep training the pretrained critic, or re-initialise it (TD3-style)")
+    ap.add_argument("--check-residual-init", action="store_true",
+                    help="with --residual-scale: also evaluate the untrained residual policy (must equal 'before')")
     a = ap.parse_args()
 
     os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
@@ -96,6 +103,7 @@ def main():
     from scripts.goal_conditioned_rl.context_encoder import ContextModel
     from scripts.goal_conditioned_rl.crl_env import load_sim_config
     from scripts.goal_conditioned_rl.dr_params import PARAMS, DRSpace
+    from scripts.goal_conditioned_rl.residual_ctx import make_residual
     from scripts.goal_conditioned_rl.train_jg0 import lattice_goals
     from scripts.goal_conditioned_rl.train_jg0_dr import (ACTION_DIM, FRAME_DIM, GOAL_DIM, OBS_STATE_DIM, RADIUS,
                                                           EnvPool)
@@ -234,7 +242,8 @@ def main():
                                              for k, v in r[g].items() if k != "hit10_per_set"}))
     emit(dict(start=True, run=str(run), source=source, ctx_dim=ctx_dim, encoder=a.encoder if cm else None,
               targets=a.targets, conditions=a.conditions, updates=U, budget=a.budget, chunks=C, lanes=L,
-              mix_frac=a.mix_frac, enc_per_scan=enc_per_scan if enc_train else 0, eval_only=a.eval_only))
+              mix_frac=a.mix_frac, enc_per_scan=enc_per_scan if enc_train else 0, eval_only=a.eval_only,
+              residual_scale=a.residual_scale, critic=a.critic if a.residual_scale > 0 else None))
 
     if a.eval_only:
         pool = EnvPool(a.env_workers, L, a.seed, cfg.get("sim_overrides"), int(cfg.get("action_latency", 0)),
@@ -362,6 +371,9 @@ def main():
     pre_path.write_text(json.dumps(pre_res))
     base = (rep, eb, ilen.copy(), otab.copy(), wW)
 
+    def residual_seed(cseed):  # residual / fresh-critic init: per run and condition seed
+        return int(np.random.SeedSequence([zlib.crc32(str(run).encode()), int(cseed)]).generate_state(1)[0])
+
     # ------------------------------------------------------------------------------------- sampling / update
     def region(key, lo, size, mod, n, rep):
         """n rows uniform in [lo, lo + size) + jg0's geometric hindsight future offset inside the episode."""
@@ -408,6 +420,14 @@ def main():
             Rn["before"] = evaluate(learner0, enc0, params, "before")
             emit(dict(target=name, **{k: v for k, v in Rn["before"].items() if k != "per_goal_hit10"}))
             save()
+    if a.residual_scale > 0 and a.check_residual_init:
+        for ti, (name, params) in enumerate(targets):
+            if "residual_init" not in results[name]:
+                lr0 = make_residual(load_policy(), a.residual_scale, a.critic, residual_seed(ti))
+                results[name]["residual_init"] = evaluate(lr0, enc0, params, "residual_init")
+                emit(dict(target=name, **{k: v for k, v in results[name]["residual_init"].items()
+                                          if k != "per_goal_hit10"}))
+                save()
     if a.pretrain_eval and "before" not in pre_res:
         record_pre(pretrain_eval(learner0, enc0, "before"))
 
@@ -417,6 +437,8 @@ def main():
         rep, eb, ilen, otab, wW = base
         ilen, otab = ilen.copy(), otab.copy()
         learner, enc = load_policy(), enc0
+        if a.residual_scale > 0:
+            learner = make_residual(learner, a.residual_scale, a.critic, residual_seed(cseed))
         wT, used = 0, 0
         rng = np.random.default_rng([a.seed, 41, cseed])
         key = jax.random.PRNGKey(a.seed * 1000 + cseed * 10 + 7)
