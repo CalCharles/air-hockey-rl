@@ -1,0 +1,85 @@
+# Sim2sim round 1 pretraining (plan: notes/scratch/experiments/2026-12-09_06-51_crl-sim2sim-id-ood-noisy-scaling-plan.md).
+# = the Box A recipe (configs/crl/jg0_dr_context_feasible/base.yaml) with DR over the ID set only: the central 60 % of
+# every Box A range (configs/crl/sim2sim/targets.json, scripts/goal_conditioned_rl/make_sim2sim_targets.py).
+# Clean sim (hist_len 1, no puck noise, latency 0). Best checkpoint on val_id (held-out ID sets); only best_policy and
+# final_policy are saved. Every eval also logs the train curve (16 fixed training-distribution envs) and the test curves
+# of the three settings: s1_id / s1_ood (clean) and s2 (noisy sim pool); s1_id and s2 targets are excluded from
+# training. Early stop as Box A: no new best val_id for 12M steps, after 16M.
+name: s2s_id_base
+total_steps: 50000000
+lanes: 500
+round_steps: 1000
+updates_per_round: 2000
+update_chunk: 125
+batch_size: 2048
+gamma: 0.99
+replay_size: 1000000
+jg0_overrides: {}
+action_latency: 0
+max_timesteps: 7000
+sim_overrides:
+  hist_len: 1
+  puck_noise: false
+eval_every_rounds: 4
+eval_horizon: 600
+lattice_rows: 5
+lattice_cols: 7
+checkpoint_every_rounds: 0
+env_workers: 12
+matmul_precision: high
+dr:
+  scale: 0.25
+  excluded_fraction: 0.15
+  ranges:
+    paddle_density:
+    - 2550.0
+    - 3450.0
+    puck_damping:
+    - 0.0935
+    - 0.1265
+    gravity:
+    - -0.8395
+    - -0.6205
+    side_wall_restitution:
+    - 0.74
+    - 0.935
+    end_wall_restitution:
+    - 0.4675
+    - 0.6325
+    puck_restitution:
+    - 1.17405
+    - 1.4772
+    pid_kp:
+    - 7682.3
+    - 10393.7
+    pid_ki:
+    - 1639.395
+    - 2218.005
+    paddle_damping:
+    - 13.2
+    - 14.55
+    puck_density:
+    - 2550.0
+    - 3450.0
+preroll_steps: 100
+preroll_in_replay: false
+val_ood_sets: 0
+final_launches: 2
+eval_queries: 128
+context:
+  source: none
+  condition: critic
+  encoder: {}
+early_stop:
+  min_steps: 16000000
+  patience_steps: 12000000
+sim2sim_targets: configs/crl/sim2sim/targets.json
+train_curve_sets: 16
+curve_launches: 2
+noisy_env_workers: 4
+final_groups:
+- test_id
+- train_envs
+- s1_id
+- s1_ood
+- s2

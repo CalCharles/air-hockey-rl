@@ -1,0 +1,46 @@
+# Sim2sim round 1 specialists (plan: notes/scratch/experiments/2026-12-09_06-51_crl-sim2sim-id-ood-noisy-scaling-plan.md):
+# baseline CRL (no context) trained from scratch in ONE target environment (dr.scale ~ 0: the target parameters are
+# passed as sim_overrides by scripts/goal_conditioned_rl/sim2sim_jobs.py; S2 targets also get the noisy sim:
+# hist_len 4, puck_noise true, action_latency 2). Same learner recipe as the pretraining. Train curve = val_id (16
+# copies of the target env, all 35 goals). Plateau stop: at least 4M steps, then stop when val_id hit10 has not
+# improved by more than 1 point for 4M steps; every such improvement restarts the window. Cap 40M. Best + final only.
+name: s2s_specialist
+total_steps: 40000000
+lanes: 500
+round_steps: 1000
+updates_per_round: 2000
+update_chunk: 125
+batch_size: 2048
+gamma: 0.99
+replay_size: 1000000
+jg0_overrides: {}
+action_latency: 0
+max_timesteps: 7000
+sim_overrides:
+  hist_len: 1
+  puck_noise: false
+eval_every_rounds: 2
+eval_horizon: 600
+lattice_rows: 5
+lattice_cols: 7
+checkpoint_every_rounds: 0
+env_workers: 8
+matmul_precision: high
+dr:
+  scale: 1.0e-06
+  excluded_fraction: 0.15
+preroll_steps: 100
+preroll_in_replay: false
+val_ood_sets: 0
+final_launches: 1
+eval_queries: 128
+context:
+  source: none
+  condition: critic
+  encoder: {}
+early_stop:
+  min_steps: 4000000
+  patience_steps: 4000000
+  min_delta: 0.01
+final_groups:
+- test_id

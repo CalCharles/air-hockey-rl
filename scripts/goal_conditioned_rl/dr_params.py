@@ -41,10 +41,13 @@ SCALE = 0.25
 class DRSpace:
     def __init__(self, sim_params: dict, scale: float = SCALE, n_test: int = 64, n_val: int = 16, n_ood: int = 64,
                  excluded_fraction: float = 0.15, set_seed: int = 20261129, ranges: dict | None = None,
-                 feasible_fn=None):
+                 feasible_fn=None, extra_holdout=None):
         """ranges: optional {param: [lo, hi]} replacing the +-scale box for those parameters (feasible-range DR).
         With ranges given, the OOD sets are built relative to the box (see _ood_box) and, if feasible_fn
-        (list of param dicts -> bool array) is given, kept only where physically feasible."""
+        (list of param dicts -> bool array) is given, kept only where physically feasible.
+        extra_holdout: optional [n, 10] parameter values (e.g. adaptation targets inside the box) that training
+        must also avoid: added to the holdout points before the exclusion radius is chosen. test / val sets are
+        unchanged by it."""
         self.names = PARAMS
         self.centre = np.array([float(sim_params[k]) for k in PARAMS])
         self.scale = scale
@@ -66,6 +69,8 @@ class DRSpace:
         u = 2 * sob - 1
         self.test_u, self.val_u = u[:n_test], u[n_test:]
         self.holdout_u = u
+        if extra_holdout is not None and len(extra_holdout):
+            self.holdout_u = np.concatenate([u, self.to_u(np.atleast_2d(np.asarray(extra_holdout, float)))])
         self.r_excl = self._exclusion_radius(excluded_fraction, rng)
         if self.custom:
             self.ood_all = self._ood_box(n_ood, rng)

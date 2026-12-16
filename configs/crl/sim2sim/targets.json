@@ -1,0 +1,479 @@
+{
+ "doc": "Sim2sim ID / OOD partition of Box A and the adaptation target environments (plan:\nnotes/scratch/experiments/2026-12-09_06-51_crl-sim2sim-id-ood-noisy-scaling-plan.md).",
+ "seed": 20261209,
+ "box_a": {
+  "paddle_density": [
+   2250.0,
+   3750.0
+  ],
+  "puck_damping": [
+   0.0825,
+   0.1375
+  ],
+  "gravity": [
+   -0.9125,
+   -0.5475
+  ],
+  "side_wall_restitution": [
+   0.675,
+   1.0
+  ],
+  "end_wall_restitution": [
+   0.4125,
+   0.6875
+  ],
+  "puck_restitution": [
+   1.073,
+   1.57825
+  ],
+  "pid_kp": [
+   6778.5,
+   11297.5
+  ],
+  "pid_ki": [
+   1446.525,
+   2410.875
+  ],
+  "paddle_damping": [
+   12.75,
+   15.0
+  ],
+  "puck_density": [
+   2250.0,
+   3750.0
+  ]
+ },
+ "id_ranges": {
+  "paddle_density": [
+   2550.0,
+   3450.0
+  ],
+  "puck_damping": [
+   0.09350000000000001,
+   0.1265
+  ],
+  "gravity": [
+   -0.8395,
+   -0.6204999999999999
+  ],
+  "side_wall_restitution": [
+   0.74,
+   0.935
+  ],
+  "end_wall_restitution": [
+   0.4675,
+   0.6325000000000001
+  ],
+  "puck_restitution": [
+   1.17405,
+   1.4772
+  ],
+  "pid_kp": [
+   7682.3,
+   10393.7
+  ],
+  "pid_ki": [
+   1639.395,
+   2218.005
+  ],
+  "paddle_damping": [
+   13.2,
+   14.55
+  ],
+  "puck_density": [
+   2550.0,
+   3450.0
+  ]
+ },
+ "core": 0.6,
+ "sims": {
+  "clean": {
+   "sim_overrides": {
+    "hist_len": 1,
+    "puck_noise": false
+   },
+   "action_latency": 0
+  },
+  "noisy": {
+   "sim_overrides": {
+    "hist_len": 4,
+    "puck_noise": true
+   },
+   "action_latency": 2
+  }
+ },
+ "settings": {
+  "s1_id": {
+   "sim": "clean",
+   "targets": {
+    "s1_id_0": {
+     "paddle_density": 3224.120038681567,
+     "puck_damping": 0.10211798120829571,
+     "gravity": -0.762726216629943,
+     "side_wall_restitution": 0.7772369859736541,
+     "end_wall_restitution": 0.525352458605975,
+     "puck_restitution": 1.1818911720398135,
+     "pid_kp": 8346.479042755493,
+     "pid_ki": 2085.963046646797,
+     "paddle_damping": 14.130091130969344,
+     "puck_density": 2570.5676472788095
+    },
+    "s1_id_1": {
+     "paddle_density": 3313.8461716767924,
+     "puck_damping": 0.12108832447522143,
+     "gravity": -0.7605600274345439,
+     "side_wall_restitution": 0.7546495970240717,
+     "end_wall_restitution": 0.4719390400458215,
+     "puck_restitution": 1.2043718671477723,
+     "pid_kp": 8289.846038804852,
+     "pid_ki": 1933.0977013086842,
+     "paddle_damping": 14.172795364279223,
+     "puck_density": 3341.4906140017433
+    },
+    "s1_id_2": {
+     "paddle_density": 3212.6844056979044,
+     "puck_damping": 0.09536802719850901,
+     "gravity": -0.6312612666938721,
+     "side_wall_restitution": 0.8305905733876503,
+     "end_wall_restitution": 0.5952783647182783,
+     "puck_restitution": 1.2872535885677512,
+     "pid_kp": 8528.442012771606,
+     "pid_ki": 1730.4615610114568,
+     "paddle_damping": 14.542585888945329,
+     "puck_density": 3222.430271768025
+    },
+    "s1_id_3": {
+     "paddle_density": 2857.120195583181,
+     "puck_damping": 0.10096767874306885,
+     "gravity": -0.734801694162915,
+     "side_wall_restitution": 0.8618650896419636,
+     "end_wall_restitution": 0.5733640133675769,
+     "puck_restitution": 1.4432954702443825,
+     "pid_kp": 9464.578593244998,
+     "pid_ki": 1779.9133674332336,
+     "paddle_damping": 13.562685878187015,
+     "puck_density": 2942.7811957982726
+    },
+    "s1_id_4": {
+     "paddle_density": 2945.238530725165,
+     "puck_damping": 0.11299069732087165,
+     "gravity": -0.765584923305604,
+     "side_wall_restitution": 0.7538796035236224,
+     "end_wall_restitution": 0.5384582110668199,
+     "puck_restitution": 1.3902698304588723,
+     "pid_kp": 8105.496028047219,
+     "pid_ki": 1844.7674777613329,
+     "paddle_damping": 13.804939608786473,
+     "puck_density": 2712.9989037146793
+    }
+   }
+  },
+  "s1_ood": {
+   "sim": "clean",
+   "targets": {
+    "s1_ood_0": {
+     "paddle_density": 2877.0203802208907,
+     "puck_damping": 0.12285800738286007,
+     "gravity": -0.641763080513176,
+     "side_wall_restitution": 0.8742666928288402,
+     "end_wall_restitution": 0.5346774444388785,
+     "puck_restitution": 1.218262814776859,
+     "pid_kp": 10235.20088905152,
+     "pid_ki": 2003.3108312146019,
+     "paddle_damping": 13.551810150235621,
+     "puck_density": 3634.728643808926
+    },
+    "s1_ood_1": {
+     "paddle_density": 2971.0461040728483,
+     "puck_damping": 0.12366474721114906,
+     "gravity": -0.7233626092037535,
+     "side_wall_restitution": 0.9307637906720574,
+     "end_wall_restitution": 0.5737514194314886,
+     "puck_restitution": 1.5601852187677687,
+     "pid_kp": 8403.263339376406,
+     "pid_ki": 1891.144243325519,
+     "paddle_damping": 14.401203195586518,
+     "puck_density": 3105.855537922279
+    },
+    "s1_ood_2": {
+     "paddle_density": 3090.9405264708307,
+     "puck_damping": 0.10245052883541335,
+     "gravity": -0.8329859548466141,
+     "side_wall_restitution": 0.7537304986536258,
+     "end_wall_restitution": 0.5971379157394326,
+     "puck_restitution": 1.2378438084297763,
+     "pid_kp": 10728.899487739754,
+     "pid_ki": 1993.421952343481,
+     "paddle_damping": 14.627320087687824,
+     "puck_density": 3491.415508197577
+    },
+    "s1_ood_3": {
+     "paddle_density": 2613.3349746752856,
+     "puck_damping": 0.09185902838331197,
+     "gravity": -0.7148817753144316,
+     "side_wall_restitution": 0.8648478089458429,
+     "end_wall_restitution": 0.4834646154885845,
+     "puck_restitution": 1.2346135554856208,
+     "pid_kp": 10325.549987398466,
+     "pid_ki": 2139.389952938149,
+     "paddle_damping": 12.893891167600989,
+     "puck_density": 3470.3167581800844
+    },
+    "s1_ood_4": {
+     "paddle_density": 3658.478170279703,
+     "puck_damping": 0.09244875978132237,
+     "gravity": -0.8561062956765084,
+     "side_wall_restitution": 0.7062581115898096,
+     "end_wall_restitution": 0.6753036172750555,
+     "puck_restitution": 1.0749405209026965,
+     "pid_kp": 7198.014091918246,
+     "pid_ki": 2316.9562422542076,
+     "paddle_damping": 14.74511063085316,
+     "puck_density": 2277.5056042853976
+    }
+   },
+   "meta": {
+    "s1_ood_0": {
+     "k": 1,
+     "edge_params": [
+      "puck_density"
+     ],
+     "u": [
+      -0.164,
+      0.4676,
+      0.4835,
+      0.2263,
+      -0.1114,
+      -0.425,
+      0.5299,
+      0.1547,
+      -0.2873,
+      0.8463
+     ]
+    },
+    "s1_ood_1": {
+     "k": 1,
+     "edge_params": [
+      "puck_restitution"
+     ],
+     "u": [
+      -0.0386,
+      0.4969,
+      0.0364,
+      0.5739,
+      0.1727,
+      0.9285,
+      -0.2809,
+      -0.0779,
+      0.4677,
+      0.1411
+     ]
+    },
+    "s1_ood_2": {
+     "k": 3,
+     "edge_params": [
+      "pid_kp",
+      "paddle_damping",
+      "puck_density"
+     ],
+     "u": [
+      0.1213,
+      -0.2745,
+      -0.5643,
+      -0.5155,
+      0.3428,
+      -0.3475,
+      0.7484,
+      0.1342,
+      0.6687,
+      0.6552
+     ]
+    },
+    "s1_ood_3": {
+     "k": 3,
+     "edge_params": [
+      "puck_damping",
+      "paddle_damping",
+      "puck_density"
+     ],
+     "u": [
+      -0.5156,
+      -0.6597,
+      0.0828,
+      0.1683,
+      -0.4839,
+      -0.3603,
+      0.5698,
+      0.437,
+      -0.8721,
+      0.6271
+     ]
+    },
+    "s1_ood_4": {
+     "k": 10,
+     "edge_params": [
+      "paddle_density",
+      "puck_damping",
+      "gravity",
+      "side_wall_restitution",
+      "end_wall_restitution",
+      "puck_restitution",
+      "pid_kp",
+      "pid_ki",
+      "paddle_damping",
+      "puck_density"
+     ],
+     "u": [
+      0.878,
+      -0.6382,
+      -0.691,
+      -0.8076,
+      0.9113,
+      -0.9923,
+      -0.8143,
+      0.8052,
+      0.7734,
+      -0.9633
+     ]
+    }
+   }
+  },
+  "s2": {
+   "sim": "noisy",
+   "targets": {
+    "s2_0": {
+     "paddle_density": 2668.108836170072,
+     "puck_damping": 0.09775700842908554,
+     "gravity": -0.6361212256823815,
+     "side_wall_restitution": 0.8017351348116057,
+     "end_wall_restitution": 0.5311445175976722,
+     "puck_restitution": 1.4613878280423485,
+     "pid_kp": 10327.285014153145,
+     "pid_ki": 1935.7538815454197,
+     "paddle_damping": 13.541745992974482,
+     "puck_density": 3017.7674696976574
+    },
+    "s2_1": {
+     "paddle_density": 3171.475270234844,
+     "puck_damping": 0.12609894348297937,
+     "gravity": -0.6812304985278788,
+     "side_wall_restitution": 0.802373685905222,
+     "end_wall_restitution": 0.5390083831335477,
+     "puck_restitution": 1.1917521186053393,
+     "pid_kp": 7725.962414469444,
+     "pid_ki": 2202.0274117249173,
+     "paddle_damping": 14.160405513799514,
+     "puck_density": 2847.4615340961996
+    },
+    "s2_2": {
+     "paddle_density": 2698.362303065065,
+     "puck_damping": 0.12108082307462535,
+     "gravity": -0.6270363155485775,
+     "side_wall_restitution": 0.7771227049241821,
+     "end_wall_restitution": 0.5655482879037437,
+     "puck_restitution": 1.215237584468044,
+     "pid_kp": 7800.512220947299,
+     "pid_ki": 2050.629245103502,
+     "paddle_damping": 13.547638276866609,
+     "puck_density": 3439.078196750537
+    },
+    "s2_3": {
+     "paddle_density": 2664.8032566891925,
+     "puck_damping": 0.10936488661372401,
+     "gravity": -0.620548483136422,
+     "side_wall_restitution": 0.8648584009333214,
+     "end_wall_restitution": 0.565536297141291,
+     "puck_restitution": 1.2256895109459283,
+     "pid_kp": 9437.23026728025,
+     "pid_ki": 2154.861485928898,
+     "paddle_damping": 13.676915893783182,
+     "puck_density": 2973.3175277937157
+    },
+    "s2_4": {
+     "paddle_density": 3130.981521087614,
+     "puck_damping": 0.0972202849428504,
+     "gravity": -0.7889378581489168,
+     "side_wall_restitution": 0.9111114849939936,
+     "end_wall_restitution": 0.6173157298907701,
+     "puck_restitution": 1.2080389446807005,
+     "pid_kp": 7764.997509370622,
+     "pid_ki": 1976.36329934576,
+     "paddle_damping": 13.970502346528383,
+     "puck_density": 3060.5643648812256
+    }
+   },
+   "probes": {
+    "s2_0": {
+     "mobility": 0.2603817798775155,
+     "mobility_10": 0.27103414317783897,
+     "reach": -0.9380297660827637
+    },
+    "s2_1": {
+     "mobility": 0.1598091491144616,
+     "mobility_10": 0.2265306927841622,
+     "reach": -0.9378315806388855
+    },
+    "s2_2": {
+     "mobility": 0.21177481791195457,
+     "mobility_10": 0.2672951736134011,
+     "reach": -0.9338791370391846
+    },
+    "s2_3": {
+     "mobility": 0.24081473728832786,
+     "mobility_10": 0.27103414317783897,
+     "reach": -0.9310678839683533
+    },
+    "s2_4": {
+     "mobility": 0.16879820009884422,
+     "mobility_10": 0.2345294871014077,
+     "reach": -0.932832658290863
+    }
+   }
+  }
+ },
+ "noisy_feasibility": {
+  "rule": "mobility over 10 steps >= 0.1 m and reach <= -0.58",
+  "nominal_noisy": {
+   "mobility": 0.08847577056107109,
+   "mobility_10": 0.12987970492062156,
+   "reach": -0.23717673122882843
+  },
+  "nominal_clean": {
+   "mobility": 0.15956623038467949,
+   "mobility_10": 0.19701798936543052,
+   "reach": -0.9361393451690674
+  },
+  "s2_rejected": [],
+  "id_box_corners_noisy": {
+   "n": 1024,
+   "min_mobility_10": 0.1947553672474343,
+   "max_reach": -0.7649354934692383,
+   "frac_mobility_10_lt_010": 0.0,
+   "frac_reach_gt_058": 0.0,
+   "mob_worst": {
+    "paddle_density": 3450.0,
+    "puck_damping": 0.09350000000000001,
+    "gravity": -0.8395,
+    "side_wall_restitution": 0.74,
+    "end_wall_restitution": 0.4675,
+    "puck_restitution": 1.17405,
+    "pid_kp": 7682.3,
+    "pid_ki": 1639.395,
+    "paddle_damping": 14.55,
+    "puck_density": 2550.0
+   },
+   "reach_worst": {
+    "paddle_density": 3450.0,
+    "puck_damping": 0.1265,
+    "gravity": -0.8395,
+    "side_wall_restitution": 0.74,
+    "end_wall_restitution": 0.4675,
+    "puck_restitution": 1.17405,
+    "pid_kp": 7682.3,
+    "pid_ki": 1639.395,
+    "paddle_damping": 14.55,
+    "puck_density": 3450.0
+   }
+  }
+ }
+}

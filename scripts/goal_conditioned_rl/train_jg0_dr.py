@@ -24,6 +24,13 @@ What is new (all behind config keys; ``context.source: none`` is the baseline ar
     (-> h), then the env is reset with the launch seed and the policy runs ``eval_horizon`` steps toward the goal.
     During training: val_id (16 sets) and the first 16 ood_all sets; best checkpoint by val_id hit10.
     At the end: best and final policy on test_id (64), ood_all (64), ood_axis (19) and nominal.
+  * Sim2sim curves (``sim2sim_targets``: configs/crl/sim2sim/targets.json, plan 2026-12-09_06-51): every periodic
+    eval also runs the train curve (``train_curve_sets`` fixed environments drawn from the training distribution)
+    and one test curve per adaptation setting: s1_id / s1_ood (clean sim) and s2 (noisy sim, its own small env
+    pool). The s1_id and s2 targets are added to the holdout points, so training never samples near them.
+    ``final_groups`` picks the final-eval groups. ``checkpoint_every_rounds: 0`` saves only best_policy and
+    final_policy. ``early_stop.min_delta`` (> 0) switches early stopping to a plateau rule on val_id hit10: the
+    patience window restarts only when hit10 exceeds the value at the last restart by more than min_delta.
 
 Run:  .venv/bin/python -m scripts.goal_conditioned_rl.train_jg0_dr --config configs/crl/jg0_dr_context/<arm>.yaml \
           --seed 0 [--run-dir ...] [--set key=value ...]
@@ -385,7 +392,10 @@ def main():
     run.mkdir(parents=True, exist_ok=True)
     (run / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
     log = open(run / "train.log", "a")
-    from torch.utils.tensorboard import SummaryWriter  # live TensorBoard: tensorboard --logdir <run-dir>/tb
+    try:  # live TensorBoard: tensorboard --logdir <run-dir>/tb
+        from torch.utils.tensorboard import SummaryWriter
+    except ImportError:  # the JAX-only env (no torch): same writer API
+        from tensorboardX import SummaryWriter
 
     tb = SummaryWriter(str(run / "tb"))
     TB_GROUP = (("enc_", "encoder/"), ("h_", "context/"), ("collect_", "collect/"), ("t_", "time/"),
@@ -442,13 +452,33 @@ def main():
             res = dr_feasibility._pool_map(dr_feasibility.probe, list(dicts), 32)
             return [r["mobility"] >= float(feas_cfg["min_mobility"]) and r["reach"] <= float(feas_cfg["max_reach"])
                     for r in res]
+    s2s = json.loads((REPO / cfg["sim2sim_targets"]).read_text()) if cfg.get("sim2sim_targets") else None
+    s2s_vals = {}  # setting -> [n, 10] target values (PARAMS order)
+    if s2s:
+        from scripts.goal_conditioned_rl.dr_params import PARAMS
+        for sname, sv in s2s["settings"].items():
+            s2s_vals[sname] = np.array([[float(t[k]) for k in PARAMS] for t in sv["targets"].values()])
+    holdout = np.concatenate([s2s_vals[k] for k in ("s1_id", "s2") if k in s2s_vals]) if s2s_vals else None
     space = DRSpace(sim_params, scale=float(dr_cfg.get("scale", 0.25)),
                     excluded_fraction=float(dr_cfg.get("excluded_fraction", 0.15)),
-                    ranges=dr_cfg.get("ranges") or None, feasible_fn=feasible_fn)
+                    ranges=dr_cfg.get("ranges") or None, feasible_fn=feasible_fn, extra_holdout=holdout)
     if cfg.get("eval_targets"):  # {name: {param: value}}: extra final-eval group (e.g. the specialists' envs)
         space.set_targets(cfg["eval_targets"])
     space.dump(run / "dr_sets.json")
     sets = space.eval_sets()
+    noisy_groups = set()
+    if s2s:  # train curve (fixed across seeds and arms) + one test curve per setting
+        sets["train_envs"] = space.sample_train(np.random.default_rng(424242), int(cfg.get("train_curve_sets", 16)))
+        for sname, v in s2s_vals.items():
+            sets[sname] = v
+            if s2s["settings"][sname]["sim"] == "noisy":
+                noisy_groups.add(sname)
+        with open(run / "dr_sets.json") as f_:
+            dd = json.load(f_)
+        dd["sets"].update({k: sets[k].tolist() for k in ["train_envs", *s2s_vals]})
+        dd["sim2sim_target_names"] = {k: list(v["targets"]) for k, v in s2s["settings"].items()}
+        (run / "dr_sets.json").write_text(json.dumps(dd, indent=1))
+    curve_groups = ["train_envs", *s2s_vals] if s2s else []
     rng_dr = np.random.default_rng([a.seed, 31])
 
     # ------------------------------------------------------------------------------------- encoder / context
@@ -548,7 +578,8 @@ def main():
     lattice = lattice_goals(int(cfg.get("lattice_rows", 5)), int(cfg.get("lattice_cols", 7)))
     eval_h = int(cfg.get("eval_horizon", 600))
     n_q = int(cfg.get("eval_queries", 128))
-    group_seed = dict(val_id=1, test_id=2, ood_all=3, ood_axis=4, nominal=5, targets=6)
+    group_seed = dict(val_id=1, test_id=2, ood_all=3, ood_axis=4, nominal=5, targets=6, train_envs=7, s1_id=8,
+                      s1_ood=9, s2=10)
 
     def make_items(group, values, launches):
         items, meta = [], []
@@ -561,31 +592,35 @@ def main():
                     meta.append((si, l, gi))
         return items, np.array(meta)
 
-    def run_eval(groups, launches, tag):
-        """groups: name -> values. Returns summary dict (and per-item arrays in `detail`)."""
+    def run_eval(groups, launches, tag, pool_=None):
+        """groups: name -> values; launches: int or {name: int}. Returns summary dict (and per-item arrays)."""
+        pool_ = pool_ or pool
+        nl = (lambda g: int(launches[g])) if isinstance(launches, dict) else (lambda g: int(launches))
         items, metas, owners = [], [], []
         for gname, vals in groups.items():
-            it, me = make_items(gname, vals, launches)
+            it, me = make_items(gname, vals, nl(gname))
             items += it
             metas.append(me)
             owners += [gname] * len(it)
         owners = np.array(owners)
         rel_all = np.array([space.rel([it[2][k] for k in space.names]) for it in items])
         act = lambda o, g: np.asarray(learner.sample_actions(jnp.asarray(o), jnp.asarray(g)))
-        res = pool.evaluate(lambda pre: lane_context(pre["s"], pre["a"], pre["sn"], rel_all), act, items, eval_h,
-                            n_q)
-        if cm is not None:
-            own, shuf = [], []
-            per_set = len(lattice) * launches  # items are set-major: shift by one set -> another set's h
-            step_ = per_set * max(1, 2048 // per_set)
-            for i in range(0, len(items), step_):
-                sl = slice(i, i + step_)
-                o_, s_, _ = cm.eval_mse(enc_state, *(jnp.asarray(res["pre"][k][sl]) for k in ("s", "a", "sn")),
-                                        jnp.asarray(res["qs"][sl]), jnp.asarray(res["qa"][sl]),
-                                        jnp.asarray(res["qsn"][sl]), jnp.asarray(res["qv"][sl]), shift=per_set)
-                own.append(np.asarray(o_))
-                shuf.append(np.asarray(s_))
-            res["enc_mse"], res["enc_mse_shuffled_h"] = np.concatenate(own), np.concatenate(shuf)
+        res = pool_.evaluate(lambda pre: lane_context(pre["s"], pre["a"], pre["sn"], rel_all), act, items, eval_h,
+                             n_q)
+        if cm is not None:  # per group: own-h vs another set's h (items are set-major within a group)
+            own, shuf = np.full(len(items), np.nan), np.full(len(items), np.nan)
+            for gname in groups:
+                idx = np.where(owners == gname)[0]
+                lo, hi = int(idx[0]), int(idx[-1]) + 1
+                per_set = len(lattice) * nl(gname)
+                step_ = per_set * max(1, 2048 // per_set)
+                for i in range(lo, hi, step_):
+                    sl = slice(i, min(i + step_, hi))
+                    o_, s_, _ = cm.eval_mse(enc_state, *(jnp.asarray(res["pre"][k][sl]) for k in ("s", "a", "sn")),
+                                            jnp.asarray(res["qs"][sl]), jnp.asarray(res["qa"][sl]),
+                                            jnp.asarray(res["qsn"][sl]), jnp.asarray(res["qv"][sl]), shift=per_set)
+                    own[sl], shuf[sl] = np.asarray(o_), np.asarray(s_)
+            res["enc_mse"], res["enc_mse_shuffled_h"] = own, shuf
         out, detail = {}, {}
         for gname in groups:
             m = owners == gname
@@ -599,11 +634,22 @@ def main():
             per_set = [float(hit[meta[:, 0] == si].mean()) for si in range(n_sets)]
             g["hit10_per_set_min"], g["hit10_per_set_std"] = float(np.min(per_set)), float(np.std(per_set))
             if cm is not None:
-                g["enc_mse"] = float(res["enc_mse"][m].mean())
-                g["enc_mse_shuffled_h"] = float(res["enc_mse_shuffled_h"][m].mean())
+                g["enc_mse"] = float(np.nanmean(res["enc_mse"][m]))
+                g["enc_mse_shuffled_h"] = float(np.nanmean(res["enc_mse_shuffled_h"][m]))
             out[gname] = g
-            detail[gname] = dict(hit10_per_set=per_set, min_d=res["min_d"][m].tolist(),
+            detail[gname] = dict(hit10_per_set=per_set, min_d=res["min_d"][m].tolist(), meta=meta.tolist(),
                                  dropped=res["dropped"][m].tolist(), stop=res["stop"][m].tolist())
+        return out, detail, res
+
+    def run_eval_split(groups, launches, tag):
+        """run_eval with the noisy-sim groups on the noisy pool (merged summaries / details)."""
+        clean = {k: v for k, v in groups.items() if k not in noisy_groups}
+        noisy = {k: v for k, v in groups.items() if k in noisy_groups}
+        out, detail, res = run_eval(clean, launches, tag) if clean else ({}, {}, None)
+        if noisy:
+            o2, d2, _ = run_eval(noisy, launches, tag, pool_=npool)
+            out.update(o2)
+            detail.update(d2)
         return out, detail, res
 
     # ------------------------------------------------------------------------------------------------ setup
@@ -612,7 +658,19 @@ def main():
     lane_ids = jnp.arange(lanes, dtype=jnp.int32)
     key = jax.random.PRNGKey(a.seed + 12345)
     rng = np.random.default_rng([a.seed, 99])
-    val_groups = {"val_id": sets["val_id"], "ood_all": sets["ood_all"][:int(cfg.get("val_ood_sets", 16))]}
+    n_val_ood = int(cfg.get("val_ood_sets", 16))
+    val_groups = {"val_id": sets["val_id"]}
+    if n_val_ood > 0:
+        val_groups["ood_all"] = sets["ood_all"][:n_val_ood]
+    val_groups.update({k: sets[k] for k in curve_groups})
+    curve_launches = int(cfg.get("curve_launches", 2))
+    val_launches = {k: (curve_launches if k in s2s_vals else 1) for k in val_groups}
+    npool = None
+    if noisy_groups:  # small env pool on the noisy sim for the s2 curve / final eval
+        nsim = s2s["sims"]["noisy"]
+        nw = int(cfg.get("noisy_env_workers", 4))
+        npool = EnvPool(nw, nw, a.seed + 100_003, nsim["sim_overrides"], int(nsim["action_latency"]),
+                        int(cfg.get("max_timesteps", 7000)), T)
     probe = None  # fixed pre-roll contexts of the val sets for h drift (filled from the first eval)
     probe_prev = None
 
@@ -638,7 +696,7 @@ def main():
         return dict(h_probe_r2_mean=float(r2[varying].mean()), h_probe_r2={k: round(float(v), 3) for k, v in
                                                                   zip(space.names, r2)})
 
-    rnd, steps, best = 0, 0, None
+    rnd, steps, best, plateau = 0, 0, None, None
     t_start = time.time()
     while steps < total:
         t0 = time.time()
@@ -742,7 +800,7 @@ def main():
 
         if rnd % int(cfg.get("eval_every_rounds", 4)) == 0 or steps >= total:
             te = time.time()
-            out, _, res = run_eval(val_groups, 1, "val")
+            out, _, res = run_eval_split(val_groups, val_launches, "val")
             if probe is None and cm is not None:  # first launch of each val set's first goal -> fixed probe contexts
                 nv = len(sets["val_id"])
                 first = np.arange(nv) * len(lattice)
@@ -753,20 +811,30 @@ def main():
             score = (out["val_id"]["hit10"], -out["val_id"]["min_dist"])
             if best is None or score > tuple(best["score"]):
                 best = dict(score=list(score), round=rnd, steps=steps, val_hit10=out["val_id"]["hit10"],
-                            ood_hit10=out["ood_all"]["hit10"])
+                            ood_hit10=out.get("ood_all", {}).get("hit10"))
                 save_ckpt("best_policy")
                 emit(dict(new_best=best))
             es = cfg.get("early_stop") or {}
-            if es and steps >= float(es.get("min_steps", 0)) and steps - best["steps"] >= float(es["patience_steps"]):
-                emit(dict(early_stopped=True, steps=steps, best_steps=best["steps"], best=best))
-                save_ckpt(f"policy_{steps // 1_000_000:04d}M")
+            if es and float(es.get("min_delta", 0)) > 0:  # plateau rule with a renewing patience window
+                h10 = out["val_id"]["hit10"]
+                if plateau is None or h10 > plateau["ref"] + float(es["min_delta"]):
+                    plateau = dict(ref=h10, steps=steps)
+                    emit(dict(plateau_reset=plateau))
+                since = plateau["steps"]
+            else:
+                since = best["steps"] if es else None
+            if es and steps >= float(es.get("min_steps", 0)) and steps - since >= float(es["patience_steps"]):
+                emit(dict(early_stopped=True, steps=steps, best_steps=best["steps"], window_start=since, best=best))
                 break
-        if rnd % int(cfg.get("checkpoint_every_rounds", 20)) == 0 or steps >= total:
+        ck_every = int(cfg.get("checkpoint_every_rounds", 20))
+        if ck_every > 0 and (rnd % ck_every == 0 or steps >= total):
             save_ckpt(f"policy_{steps // 1_000_000:04d}M")
+    save_ckpt("final_policy")
     emit(dict(done=True, steps=steps, rounds=rnd, hours=round((time.time() - t_start) / 3600, 2), best=best))
 
     # ----------------------------------------------------------------------------------------- final eval
-    final_groups = {k: sets[k] for k in ("test_id", "ood_all", "ood_axis", "nominal", "targets") if k in sets}
+    fg = cfg.get("final_groups") or ["test_id", "ood_all", "ood_axis", "nominal", "targets"]
+    final_groups = {k: sets[k] for k in fg if k in sets}
     fl = int(cfg.get("final_launches", 2))
     final = {}
     for tag in ("final", "best"):
@@ -779,7 +847,7 @@ def main():
                 st = flax.serialization.msgpack_restore((run / "best_policy_encoder.msgpack").read_bytes())
                 enc_state = flax.serialization.from_state_dict(jax.device_get(enc_state), st)
         te = time.time()
-        out, detail, _ = run_eval(final_groups, fl, tag)
+        out, detail, _ = run_eval_split(final_groups, fl, tag)
         final[tag] = dict(summary=out, detail=detail, seconds=round(time.time() - te, 1))
         emit(dict(final_eval=tag, **{f"{gk}_{mk}": v for gk, gv in out.items() for mk, v in gv.items()
                                      if not isinstance(v, list)}))
@@ -793,6 +861,8 @@ def main():
     (run / "final_eval.json").write_text(json.dumps(final))
     emit(dict(all_done=True, hours=round((time.time() - t_start) / 3600, 2)))
     pool.close()
+    if npool is not None:
+        npool.close()
 
 
 if __name__ == "__main__":

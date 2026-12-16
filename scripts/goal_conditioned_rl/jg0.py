@@ -185,6 +185,9 @@ class _Head(flax.struct.PyTreeNode):
         rng, key = jax.random.split(self.rng)
         (_, info), grads = jax.value_and_grad(self.loss, has_aux=True)(self.params, batch, key)
         updates, opt_state = optax.adam(self.config['lr']).update(grads, self.opt_state, self.params)
+        if self.config.get('lr_scale'):  # optional per-module lr: Adam's update is linear in lr, so scaling the
+            sc = dict(self.config['lr_scale'])  # update of module k by f_k == training it at lr * f_k
+            updates = {k: jax.tree_util.tree_map(lambda u, f=sc.get(k, 1.): u * f, v) for k, v in updates.items()}
         return self.replace(params=optax.apply_updates(self.params, updates), opt_state=opt_state,
                             rng=rng, step=self.step + 1), info
     def act(self, obs, goals, seed=None, temperature=1.):

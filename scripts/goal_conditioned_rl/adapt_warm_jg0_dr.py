@@ -29,6 +29,18 @@ Follows adapt_jg0_dr.py (fresh target-only replay, kept unchanged and reproducib
     .venv/bin/python -m scripts.goal_conditioned_rl.adapt_warm_jg0_dr --run runs/crl/jg0_drfeas/ctx_critic_s0 \
         --out runs/crl/adapt_11_2_warm/ctx_critic_s0 [--encoder frozen] [--conditions mix fresh] [--updates 2000]
     Specialist ceiling (no fill / adaptation):  --run runs/crl/specialists/target0_s0 --targets target0 --eval-only
+
+Sim2sim adaptation (plan 2026-12-09_06-51, section 5; --s2s-setting): targets from configs/crl/sim2sim/targets.json
+in the setting's own sim (s2: noisy sim, action latency 2), from the final checkpoint and its saved warm buffer
+(--load-replay; padded to the larger budget), append_target, evaluations only at --eval-at target steps (target LEFT /
+RIGHT goals, plus --source-eval: pretraining's val_id on the clean sim, all 35 goals), and per --milestones window the
+latest checkpoint at the milestone and the best one on LEFT hit10 among the window's evaluations:
+
+    .venv-jax/bin/python -m scripts.goal_conditioned_rl.adapt_warm_jg0_dr --run runs/crl/s2s/pretrain/baseline_s0 \
+        --out runs/crl/s2s/adapt/s2/baseline_s0_s2_0 --checkpoint final_policy \
+        --load-replay runs/crl/s2s/warm/baseline_s0/warm_replay.npz --s2s-setting s2 --targets s2_0 \
+        --conditions append_target --budget 200000 --updates 20000 --chunks 40 \
+        --eval-at 5000 10000 20000 30000 50000 75000 100000 150000 200000 --milestones 20000 200000 --source-eval
 """
 
 from __future__ import annotations
@@ -69,6 +81,9 @@ def main():
     ap.add_argument("--eval-only", action="store_true", help="only the before eval (e.g. the specialists)")
     ap.add_argument("--save-replay", action="store_true",
                     help="save the warm-up fill (CRL replay + encoder instances) to <out>/warm_replay.npz")
+    ap.add_argument("--fill-only", action="store_true",
+                    help="only the frozen-policy fill (saved with --save-replay) and the pretraining-eval sanity "
+                         "check of --checkpoint (val_id + test_id); no targets, no adaptation (sim2sim round 1)")
     ap.add_argument("--load-replay", default=None,
                     help="warm_replay.npz from an earlier --save-replay run: skip the fill and start from it")
     ap.add_argument("--pretrain-eval", action="store_true",
@@ -85,9 +100,26 @@ def main():
     ap.add_argument("--residual-scale", type=float, default=0.0,
                     help="spec 11.3: > 0 freezes the base actor and trains a zero-init residual actor (residual_ctx.py)")
     ap.add_argument("--critic", default="existing", choices=["existing", "fresh"],
-                    help="with --residual-scale: keep training the pretrained critic, or re-initialise it (TD3-style)")
+                    help="keep training the pretrained critic, or re-initialise it (TD3-style); with --residual-scale "
+                         "0 'fresh' re-initialises the critic and keeps training the full pretrained actor")
     ap.add_argument("--check-residual-init", action="store_true",
                     help="with --residual-scale: also evaluate the untrained residual policy (must equal 'before')")
+    ap.add_argument("--s2s-setting", default=None, choices=["s1_id", "s1_ood", "s2"],
+                    help="sim2sim: targets (--targets names) and their sim from --s2s-targets")
+    ap.add_argument("--s2s-targets", default="configs/crl/sim2sim/targets.json")
+    ap.add_argument("--eval-at", type=int, nargs="*", default=[],
+                    help="evaluate only after these target steps (default: every chunk)")
+    ap.add_argument("--milestones", type=int, nargs="*", default=[],
+                    help="save <target>_latest_<m>k at each milestone and <target>_best_<lo>k-<hi>k (best LEFT hit10 "
+                         "among the window's evaluations); milestones must be in --eval-at")
+    ap.add_argument("--source-eval", action="store_true",
+                    help="at every evaluation also run pretraining's val_id eval (clean sim, all goals): forgetting")
+    ap.add_argument("--lr-actor", type=float, default=None,
+                    help="adaptation lr of the actor and the entropy temperature (default: the checkpoint's, 3e-4)")
+    ap.add_argument("--lr-critic", type=float, default=None,
+                    help="adaptation lr of the critic (sa_encoder + g_encoder; default: the checkpoint's, 3e-4)")
+    ap.add_argument("--lr-alpha", type=float, default=None,
+                    help="adaptation lr of the entropy temperature (default: --lr-actor if given, else the checkpoint's)")
     a = ap.parse_args()
 
     os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
@@ -103,7 +135,17 @@ def main():
     from scripts.goal_conditioned_rl.context_encoder import ContextModel
     from scripts.goal_conditioned_rl.crl_env import load_sim_config
     from scripts.goal_conditioned_rl.dr_params import PARAMS, DRSpace
-    from scripts.goal_conditioned_rl.residual_ctx import make_residual
+    from scripts.goal_conditioned_rl.residual_ctx import CRITIC_KEYS, _replace_keys, make_residual
+
+    def fresh_critic(lrn, seed):
+        """Pretrained actor / alpha, re-initialised critic encoders, fresh Adam state (11.3a's critic reset)."""
+        import optax
+        c = lrn.config
+        fs = int(np.random.SeedSequence([seed, 7717]).generate_state(1)[0])
+        fresh = jax.device_put(jg0_ctx.build(fs, dict(c)).heads.params, jax.devices()[0])
+        params = _replace_keys(lrn.heads.params, fresh, CRITIC_KEYS)
+        opt_state = jax.vmap(optax.adam(c["lr"]).init)(params)
+        return lrn.replace(heads=lrn.heads.replace(params=params, opt_state=opt_state))
     from scripts.goal_conditioned_rl.train_jg0 import lattice_goals
     from scripts.goal_conditioned_rl.train_jg0_dr import (ACTION_DIM, FRAME_DIM, GOAL_DIM, OBS_STATE_DIM, RADIUS,
                                                           EnvPool)
@@ -133,19 +175,44 @@ def main():
     sim = load_sim_config()["simulator_params"]
     sim.update(cfg.get("sim_overrides") or {})
     dr_cfg = cfg.get("dr", {}) or {}
+    holdout = None
+    if cfg.get("sim2sim_targets"):  # sim2sim pretraining: the s1_id / s2 targets were held out of training too
+        s2s = json.loads((REPO / cfg["sim2sim_targets"]).read_text())
+        holdout = np.array([[float(t[k]) for k in PARAMS] for sn in ("s1_id", "s2")
+                            for t in s2s["settings"][sn]["targets"].values()])
     space = DRSpace(sim, scale=float(dr_cfg.get("scale", 0.25)),
-                    excluded_fraction=float(dr_cfg.get("excluded_fraction", 0.15)), ranges=dr_cfg.get("ranges") or None)
+                    excluded_fraction=float(dr_cfg.get("excluded_fraction", 0.15)), ranges=dr_cfg.get("ranges") or None,
+                    extra_holdout=holdout)
     dr_sets = json.loads((run / "dr_sets.json").read_text())
+    assert abs(space.r_excl - float(dr_sets["r_excl"])) < 1e-9, "DR exclusion radius differs from pretraining"
     assert np.allclose(space.from_u(space.test_u), np.asarray(dr_sets["sets"]["test_id"]), rtol=1e-5), \
         "DR space differs from pretraining"
     rel = lambda d: space.rel(np.array([d[k] for k in PARAMS])).astype(np.float32)
-    spec = json.loads(Path(a.targets_file).read_text())
-    names = sorted(spec) if a.all_targets else a.targets
-    targets = [(name, {k: float(spec[name]["params"][k]) for k in PARAMS}) for name in names]
+    t_over, t_lat = cfg.get("sim_overrides"), int(cfg.get("action_latency", 0))  # the sim targets run in
+    if a.s2s_setting:
+        s2s_all = json.loads((REPO / a.s2s_targets).read_text())
+        st = s2s_all["settings"][a.s2s_setting]
+        tsim = s2s_all["sims"][st["sim"]]  # as train_jg0_dr's s2 eval pool and the specialists
+        t_over, t_lat = dict(tsim["sim_overrides"]), int(tsim["action_latency"])
+        targets = [(n, {k: float(st["targets"][n][k]) for k in PARAMS}) for n in a.targets]
+    else:
+        spec = json.loads(Path(a.targets_file).read_text())
+        names = [] if a.fill_only else (sorted(spec) if a.all_targets else a.targets)
+        targets = [(name, {k: float(spec[name]["params"][k]) for k in PARAMS}) for name in names]
+    eval_at = sorted(set(a.eval_at))
+    assert set(a.milestones) <= set(eval_at) or not eval_at, "milestones must be evaluated"
 
     # ------------------------------------------------------------------------------------- policy + encoder
     def load_policy():
-        return jax.device_put(jg0_ctx.CtxLearner.load(run / f"{a.checkpoint}.msgpack"), jax.devices()[0])
+        lrn = jg0_ctx.CtxLearner.load(run / f"{a.checkpoint}.msgpack")
+        if a.lr_actor is not None or a.lr_critic is not None or a.lr_alpha is not None:  # per-module lr: a scale
+            base, fa, fc = float(lrn.config["lr"]), a.lr_actor, a.lr_critic           # on the Adam update
+            fl = a.lr_alpha if a.lr_alpha is not None else fa
+            sc = tuple((k, (f if f is not None else base) / base) for ks, f in
+                       ((("modules_actor",), fa), (("modules_alpha",), fl),
+                        (("modules_sa_encoder", "modules_g_encoder"), fc)) for k in ks)
+            lrn = lrn.replace(heads=lrn.heads.replace(config=flax.core.FrozenDict({**lrn.config, "lr_scale": sc})))
+        return jax.device_put(lrn, jax.devices()[0])
 
     learner0 = load_policy()
     ctx_dim = int(learner0.config["ctx_dim"])
@@ -201,7 +268,7 @@ def main():
 
     group_seed = dict(val_id=1, test_id=2)  # = train_jg0_dr.run_eval's seeds (pre-roll and launch per set / launch)
 
-    def pretrain_eval(learner, enc, tag, groups=("val_id", "test_id")):
+    def pretrain_eval(learner, enc, tag, groups=("val_id", "test_id"), pool_=None):
         """train_jg0_dr's eval on its own held-out sets: every lattice goal, val_id 1 launch (the training-time eval
         that picked the best checkpoint), test_id a.pretrain_launches launches (the final eval). Same items/seeds."""
         r = dict(tag=tag)
@@ -218,8 +285,8 @@ def main():
                         set_idx.append(si)
             act = lambda o, g: np.asarray(learner.sample_actions(jnp.asarray(o), jnp.asarray(g)))
             t0 = time.time()
-            res = pool.evaluate(lambda pre: h_of(enc, pre["s"], pre["a"], pre["sn"], [it[2] for it in items]), act,
-                                items, eval_h, 1)
+            res = (pool_ or pool).evaluate(lambda pre: h_of(enc, pre["s"], pre["a"], pre["sn"],
+                                                            [it[2] for it in items]), act, items, eval_h, 1)
             hit = res["min_d"] < RADIUS
             set_idx = np.array(set_idx)
             r[gname] = dict(hit10=float(hit.mean()), hit5=float(np.mean(res["min_d"] < 0.05)),
@@ -243,11 +310,11 @@ def main():
     emit(dict(start=True, run=str(run), source=source, ctx_dim=ctx_dim, encoder=a.encoder if cm else None,
               targets=a.targets, conditions=a.conditions, updates=U, budget=a.budget, chunks=C, lanes=L,
               mix_frac=a.mix_frac, enc_per_scan=enc_per_scan if enc_train else 0, eval_only=a.eval_only,
-              residual_scale=a.residual_scale, critic=a.critic if a.residual_scale > 0 else None))
+              residual_scale=a.residual_scale, critic=a.critic,
+              lr=float(learner0.config["lr"]), lr_scale=learner0.config.get("lr_scale")))
 
     if a.eval_only:
-        pool = EnvPool(a.env_workers, L, a.seed, cfg.get("sim_overrides"), int(cfg.get("action_latency", 0)),
-                       int(cfg.get("max_timesteps", 7000)), T)
+        pool = EnvPool(a.env_workers, L, a.seed, t_over, t_lat, int(cfg.get("max_timesteps", 7000)), T)
         for name, params in targets:
             if "before" not in results.setdefault(name, dict(params=params, runs={})):
                 results[name]["before"] = evaluate(learner0, enc0, params, "before")
@@ -258,7 +325,7 @@ def main():
         return
 
     todo = [c for c in a.conditions if not all(c in results.get(n, {}).get("runs", {}) for n, _ in targets)]
-    if not todo:
+    if not todo and not a.fill_only:
         emit(dict(all_done=True))
         return
 
@@ -298,11 +365,21 @@ def main():
         z = np.load(a.load_replay)
         meta = json.loads(str(z["meta"]))
         assert meta["run"] == str(run) and meta["checkpoint"] == a.checkpoint, (meta, str(run))
-        assert z["rep_observations"].shape[0] == NW + NT and len(z["ilen"]) == IT, "budget / lanes differ"
-        rep = {k: jnp.asarray(z[f"rep_{k}"]) for k in rep}
-        if cm is not None:
-            eb = {k: jnp.asarray(z[f"eb_{k}"]) for k in eb}
-        ilen, otab, wW = z["ilen"].copy(), z["otab"].copy(), int(meta["written"])
+        zl = z["ilen"]
+        assert z["rep_observations"].shape[0] >= NW and len(zl) >= IW and np.all(zl[:IW] == R) \
+            and not np.any(zl[IW:]), "warm buffer layout differs (fill lanes / rounds)"
+        if z["rep_observations"].shape[0] == NW + NT and len(zl) == IT:
+            rep = {k: jnp.asarray(z[f"rep_{k}"]) for k in rep}
+            if cm is not None:
+                eb = {k: jnp.asarray(z[f"eb_{k}"]) for k in eb}
+            ilen, otab = zl.copy(), z["otab"].copy()
+        else:  # another budget: keep the warm part (FIFO rows [0, NW), instances [0, IW)), the rest stays empty
+            rep = {k: v.at[:NW].set(jnp.asarray(z[f"rep_{k}"][:NW])) for k, v in rep.items()}
+            if cm is not None:
+                eb = {k: v.at[:IW].set(jnp.asarray(z[f"eb_{k}"][:IW])) for k, v in eb.items()}
+            ilen[:IW] = zl[:IW]
+            otab[:IW] = z["otab"][:IW]
+        wW = int(meta["written"])
         fill_stats = meta["fill_stats"]
         emit(dict(replay_loaded=str(a.load_replay), written=wW, seconds=round(time.time() - t_load, 1)))
     else:
@@ -369,6 +446,14 @@ def main():
                       seconds=round(time.time() - t_save, 1)))
     pre_res["fill_stats"] = fill_stats
     pre_path.write_text(json.dumps(pre_res))
+    if a.fill_only:  # sanity check of the buffer's policy on pretraining's own held-out sets, then stop
+        pool = EnvPool(a.env_workers, L, a.seed, cfg.get("sim_overrides"), int(cfg.get("action_latency", 0)),
+                       int(cfg.get("max_timesteps", 7000)), T)
+        if "before" not in pre_res:
+            record_pre(pretrain_eval(learner0, enc0, "before"))
+        emit(dict(all_done=True))
+        pool.close()
+        return
     base = (rep, eb, ilen.copy(), otab.copy(), wW)
 
     def residual_seed(cseed):  # residual / fresh-critic init: per run and condition seed
@@ -410,15 +495,29 @@ def main():
     i32 = lambda *x: tuple(jnp.int32(v) for v in x)
     lane_ids = jnp.asarray(np.linspace(0, int(learner0.config["ensemble_collection_lanes"]) - 1, L).astype(int),
                            jnp.int32)
-    pool = EnvPool(a.env_workers, L, a.seed, cfg.get("sim_overrides"), int(cfg.get("action_latency", 0)),
-                   int(cfg.get("max_timesteps", 7000)), T)
+    pool = EnvPool(a.env_workers, L, a.seed, t_over, t_lat, int(cfg.get("max_timesteps", 7000)), T)
+    spool = (EnvPool(a.env_workers, L, a.seed + 100_003, cfg.get("sim_overrides"), int(cfg.get("action_latency", 0)),
+                     int(cfg.get("max_timesteps", 7000)), T) if a.source_eval else None)  # pretraining's clean sim
+
+    def save_ckpt(learner, enc, stem):
+        learner.save(out / f"{stem}.msgpack")
+        if cm is not None:
+            (out / f"{stem}_encoder.msgpack").write_bytes(flax.serialization.msgpack_serialize(
+                flax.serialization.to_state_dict(jax.device_get(enc))))
+
+    def source_eval(learner, enc, tag):
+        r = pretrain_eval(learner, enc, tag, ("val_id",), pool_=spool)["val_id"]
+        return {f"source_{k}": v for k, v in r.items()}
 
     # ------------------------------------------------------------------------------------------- 2. before
     for name, params in targets:
         Rn = results.setdefault(name, dict(params=params, runs={}))
         if "before" not in Rn:
             Rn["before"] = evaluate(learner0, enc0, params, "before")
-            emit(dict(target=name, **{k: v for k, v in Rn["before"].items() if k != "per_goal_hit10"}))
+            if spool is not None:
+                Rn["before"].update(source_eval(learner0, enc0, "before"))
+            emit(dict(target=name, **{k: v for k, v in Rn["before"].items()
+                                      if k not in ("per_goal_hit10", "source_hit10_per_set")}))
             save()
     if a.residual_scale > 0 and a.check_residual_init:
         for ti, (name, params) in enumerate(targets):
@@ -439,6 +538,8 @@ def main():
         learner, enc = load_policy(), enc0
         if a.residual_scale > 0:
             learner = make_residual(learner, a.residual_scale, a.critic, residual_seed(cseed))
+        elif a.critic == "fresh":  # no residual: re-initialised critic (phi / psi), pretrained actor keeps training;
+            learner = fresh_critic(learner, residual_seed(cseed))  # fresh Adam state for the head, as 11.3a
         wT, used = 0, 0
         rng = np.random.default_rng([a.seed, 41, cseed])
         key = jax.random.PRNGKey(a.seed * 1000 + cseed * 10 + 7)
@@ -447,6 +548,7 @@ def main():
         hsrc = np.zeros(L, np.int64)                 # instance holding each lane's current pre-roll
         lane_params = [tparams] * L
         curves = {n: [] for n, _ in eval_targets}
+        win_best = {}  # milestone window -> best LEFT hit10 so far
         for c in range(C):
             t0 = time.time()
             off = (c * cstep) % R
@@ -532,14 +634,33 @@ def main():
                           collect_hit10=float(np.mean([x[1] < RADIUS for x in stats])) if stats else 0.0,
                           target_rows=wT, enc_instances_new=new_valid, t_collect=round(t_col, 1),
                           t_train=round(t_train, 1), **{k: round(v, 5) for k, v in info.items()})
-            if a.final_eval_only and c < C - 1:
+            do_eval = (used in eval_at) if eval_at else not (a.final_eval_only and c < C - 1)
+            if not do_eval:
                 emit(dict(target=eval_targets[0][0] if len(eval_targets) == 1 else None, **common))
                 continue
             for en, ep in eval_targets:
                 ev = evaluate(learner, enc, ep, f"{cond}_chunk{c + 1}")
-                rec = dict(target=en, **common, **{k: v for k, v in ev.items() if k not in ("per_goal_hit10", "tag")})
+                if spool is not None:
+                    ev.update(source_eval(learner, enc, f"{cond}_chunk{c + 1}"))
+                rec = dict(target=en, **common, **{k: v for k, v in ev.items()
+                                                   if k not in ("per_goal_hit10", "tag", "source_hit10_per_set")})
+                saved = []
+                if a.milestones and len(eval_targets) == 1:
+                    wi = next((i for i, m in enumerate(sorted(a.milestones)) if used <= m), None)
+                    if wi is not None:
+                        ms = sorted(a.milestones)
+                        lo, hi = (0 if wi == 0 else ms[wi - 1]) // 1000, ms[wi] // 1000
+                        if ev["left_hit10"] >= win_best.get(wi, -1.0):  # ties: the later one
+                            win_best[wi] = ev["left_hit10"]
+                            save_ckpt(learner, enc, f"{en}_best_{lo}k-{hi}k")
+                            saved.append(f"best_{lo}k-{hi}k")
+                        if used == ms[wi]:
+                            save_ckpt(learner, enc, f"{en}_latest_{hi}k")
+                            saved.append(f"latest_{hi}k")
+                rec["saved"] = saved
                 emit(rec)
-                curves[en].append(dict(rec, per_goal_hit10=ev["per_goal_hit10"]))
+                curves[en].append(dict(rec, per_goal_hit10=ev["per_goal_hit10"],
+                                       source_hit10_per_set=ev.get("source_hit10_per_set")))
             if dr and a.pretrain_eval:  # buffer sanity check: pretraining's eval while training on the source sims
                 last = c == C - 1
                 record_pre(pretrain_eval(learner, enc, f"{cond}_chunk{c + 1}",
@@ -574,11 +695,14 @@ def main():
         for ti, (name, params) in enumerate(targets):
             if cond in results[name]["runs"]:
                 continue
-            curves = run_condition(cond, name, params, [(name, params)], 10 * ci + ti)
+            tseed = int(name.rsplit("_", 1)[1]) if a.s2s_setting else ti  # sim2sim: one target per process
+            curves = run_condition(cond, name, params, [(name, params)], 10 * ci + tseed)
             results[name]["runs"][cond] = curves[name]
             save()
     emit(dict(all_done=True))
     pool.close()
+    if spool is not None:
+        spool.close()
 
 
 if __name__ == "__main__":

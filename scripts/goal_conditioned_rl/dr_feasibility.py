@@ -10,7 +10,9 @@ solvable by CRL. Two necessary conditions of the goal-reaching task:
              arrives fast) x trigger distances. The farthest lattice
              goal row is at x = -0.869 (hit = within 10 cm, so x <= -0.769 counts for that row).
 
-Both are evaluated in the env exactly as training builds it (all4 sim + overrides, latency 0).
+Both are evaluated in the env exactly as training builds it (all4 sim + overrides, latency 0). Set the environment
+variable CRL_PROBE_SIM=noisy to probe the noisy sim instead (the base sim unchanged: hist_len 4 smoothing, puck noise,
+occlusions; 2 steps of action latency), as used by the sim2sim S2 setting.
 
     .venv/bin/python -m scripts.goal_conditioned_rl.dr_feasibility sweep --out runs/crl/dr_feasibility
 """
@@ -38,8 +40,11 @@ def _env():
         from scripts.goal_conditioned_rl.crl_env import load_sim_config, make_env
 
         cfg = load_sim_config()
-        cfg["simulator_params"].update(hist_len=1, puck_noise=False, enable_random_occlusions=False)
-        _ENV = make_env(cfg, 0, 0)
+        if os.environ.get("CRL_PROBE_SIM", "clean") == "noisy":
+            _ENV = make_env(cfg, 0, 2)
+        else:
+            cfg["simulator_params"].update(hist_len=1, puck_noise=False, enable_random_occlusions=False)
+            _ENV = make_env(cfg, 0, 0)
     return _ENV
 
 
