@@ -19,6 +19,8 @@ Experiments run or analyzed in this repository, newest first. Each entry opens w
 
 ## Table of contents
 
+- [E070 — Compare sparse and Gaussian potential rewards for FB puck aiming](#e070)
+- [E069 — Full-history compiled FB from scratch to 50M steps](#e069)
 - [E068 — Compiling the FB update speeds training 2.4× with no algorithmic change](#e068)
 - [E067 — Online FB from scratch to 50M steps on the UT A40 cluster](#e067) (failed on home quota, relaunched 2026-11-28, paused 2026-11-30 at about 28–29.5M)
 - [E066 — Rendered 300k-inference GIFs and resumed both 50M trainers](#e066)
@@ -87,6 +89,50 @@ Experiments run or analyzed in this repository, newest first. Each entry opens w
 - [E003 — Post-Polyak-fix rerun: which v25–v30 paddle50 residual findings survive a working bootstrap?](#e003)
 - [E002 — Zero-shot sim-to-real ablation sweep (paper §Ablations:zeroshot)](#e002)
 - [E001 — Retrain hist2_motion0 on the latest collision-randomization sim](#e001)
+
+<a id="e070"></a>
+
+## E070 — 2026-11-30 22:41:30 -06:00 — Compare sparse and Gaussian potential rewards for FB puck aiming
+
+On 15,300 paired rollouts, sparse inferred goals beat Gaussian transition potentials on all three models, while the juggling latent had the highest mean hit rate.
+
+**Question:** Can frozen full-history FB models aim the puck at a 5×5 grid of points in the upper half, and which of the two inferred rewards works better?
+
+**Timing and status:** CPU run on slurm-node-001. The process started at 22:32:04 and wrote the completed summary at 22:41:30 America/Chicago on 2026-11-30. No Slurm training job was submitted for this evaluation.
+
+**Setup:** Latest paused full-history checkpoints from [E067](#e067) at 29.25M, 29.50M and 27.75M steps. Infer one latent per checkpoint, reward and target from 300,000 paired replay transitions. Compare a 5 cm sparse target reward and standalone signed Gaussian potential difference with 5 cm bandwidth. Evaluate on the same 100 stratified full initial states. Count only true end-of-step puck positions after first paddle contact. Use the fixed juggling latent as a paired control.
+
+**Results:** Post-contact hit rates at 5 cm and 10 cm were 13.99% / 23.01% for sparse, 2.89% / 4.52% for potential and 17.27% / 27.43% for juggling. The sparse advantage over potential at 5 cm was 11.09 points, with a paired 95% interval of 10.08 to 12.07 points over starts.
+
+![Five-centimeter hit-rate grids by training seed for juggling, sparse rewards and Gaussian transition potentials](assets/experiments/E070/success_heatmaps.png)
+
+The heatmaps show per-target hit rates on the same 100 starts, with far-edge targets at the top of each panel.
+
+**Interpretation and limits:** Sparse improved the two farthest rows on average, but its 5 cm hit rate at the assigned cell was close to its average hit rate at other cells. The experiment provides little evidence of reliable target selection. Goal inference uses delayed and noisy replay observations, and discrete-time scoring can miss crossings between steps. Uncertainty covers starts conditional on these three frozen checkpoints and 25 targets.
+
+**Artifacts and reproduction:** [Detailed methods, per-seed results and reproduction command](experiments/2026-11-30_22-32_fb-puck-goal-reward-comparison.md). Complete rollout records and latents are in `/datastor2/mrudolph/air-hockey-rl-runs/fb/puck_goal_rewards_20261130/`.
+
+**Related task:** [A029](agent_logbook.md#a029).
+
+<a id="e069"></a>
+
+## E069 — 2026-11-30 15:08:05 -06:00 — Full-history compiled FB from scratch to 50M steps
+
+Submitted two from-scratch full-history FB runs to 50M steps with the compiled learner and nominal real-plant dynamics.
+
+**Question:** How well do two fresh full-history policies learn and evaluate using the compiled FB update through 50M steps?
+
+**Timing and status:** Submitted at the heading time. Both tasks were pending on priority at the first queue check.
+
+**Setup:** Seeds 0 and 1, `fb_scratch_full_50M.yaml` with `compile_update: true`, domain randomization off, and two control steps of action latency. Each seed gets one A40 for up to 40 h in `mll`, with 4 CPUs and 12 GB RAM. Evaluation and checkpoint cadence is 250k steps.
+
+**Results and plot:** No results or plot yet. Training was queued when recorded.
+
+**Interpretation and limits:** The previous compiled benchmark measured 551 steps/s on one A40, about 25 h for 50M steps at that rate. Campaign throughput will depend on steady-state training, evaluation and storage overhead.
+
+**Artifacts and reproduction:** Array `139269`, tasks `_0` and `_1`. Config snapshots, manifest and trainer commands are under `/datastor2/mrudolph/air-hockey-rl-runs/fb/full_compiled_20261130/`.
+
+**Related task:** [A028](agent_logbook.md#a028).
 
 <a id="e068"></a>
 

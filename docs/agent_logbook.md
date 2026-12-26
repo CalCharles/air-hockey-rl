@@ -13,6 +13,9 @@ Substantive agent tasks in this repository, newest first: what was asked, what w
 
 ## Table of contents
 
+- [A029 — Run the paired FB puck-goal reward evaluation](#a029)
+- [A028 — Submit two compiled full-history FB runs](#a028)
+- [A027 — Check feasibility of four-GPU FB training](#a027)
 - [A026 — Show FB rollouts at the pause](#a026)
 - [A025 — Pause the FB runs and speed up the FB update without algorithmic changes](#a025)
 - [A024 — Recover the FB runs from the home-quota failure and record cluster quotas](#a024)
@@ -39,6 +42,60 @@ Substantive agent tasks in this repository, newest first: what was asked, what w
 - [A003 — Sustained and clean juggling experiments (reconstructed)](#a003)
 - [A002 — Sim2real gap diagnosis: camera lag and fine-tuning (reconstructed)](#a002)
 - [A001 — Real-rollout gap sources and occlusion map (reconstructed)](#a001)
+
+<a id="a029"></a>
+
+## A029 — 2026-11-30 22:41:48 -06:00 — Run the paired FB puck-goal reward evaluation
+
+Implemented and ran a paired puck-goal grid evaluation of the three paused full-history FB policies.
+
+**Scope:** Infer latents for sparse and Gaussian potential rewards at 25 upper-half puck targets and compare them on 100 shared starts, with a juggling control.
+
+**Work and decisions:** Added a CPU evaluator that uses full continuation replay for transition rewards and reuses the existing grid and post-contact scoring helpers. Staged the three checkpoints from the durable store to node-local temporary storage. Ran the frozen policies with three CPU workers.
+
+**Deliverables:** [E070](experiment_logbook.md#e070), its heatmaps and detailed report, and a durable bundle containing the exact starts, latent vectors and all 15,300 episode outcomes.
+
+**Validation:** Confirmed initial observations and physical spawn states reproduce across resets, and checked the center-goal latents against upstream inference. Reconstructed all goal scores from the episode records and checked completeness and uniqueness. The FB test suite had 28 passes. Two existing CUDA compile tests failed while trying to invoke `nvcc` on the evaluation host.
+
+**Unresolved work:** The comparison covers the three paused checkpoints. The newer 50M training jobs were still running during the evaluation.
+
+**Related experiment:** [E070](experiment_logbook.md#e070).
+
+<a id="a028"></a>
+
+## A028 — 2026-11-30 15:08:05 -06:00 — Submit two compiled full-history FB runs
+
+Submitted two fresh full-history FB seeds as Slurm array tasks `139269_0` and `139269_1`, each with one A40.
+
+**Scope:** Train two seeds to 50M environment steps with domain randomization disabled.
+
+**Work and decisions:** Used seeds 0 and 1, the existing real-plant scratch recipe, and `compile_update: true`. Chose 4 CPUs, 12 GB RAM and 40 h per task based on the single-GPU benchmark. Set the partition to `mll` because `/datastor2` was unavailable on the submission host and mounted on the verified `mll` node. Created and submitted the bundle from that node.
+
+**Deliverables:** Slurm array `139269` and config snapshots, commands and logs in `/datastor2/mrudolph/air-hockey-rl-runs/fb/full_compiled_20261130/`.
+
+**Validation:** The submission script passed `bash -n`. `squeue` confirmed both tasks request one GPU and were pending on priority immediately after submission.
+
+**Unresolved work:** Training startup, sustained throughput and final results remain to be observed. No automatic continuations were submitted.
+
+**Related experiment:** [E069](experiment_logbook.md#e069).
+
+<a id="a027"></a>
+
+## A027 — 2026-11-30 15:05:06 -06:00 — Check feasibility of four-GPU FB training
+
+The existing FB trainer cannot use four GPUs for a single policy, so the two requested jobs were not submitted.
+
+**Scope:** Two fresh full-history seeds, each to 50M environment steps on four GPUs, with domain randomization disabled.
+
+**Work and decisions:** Inspected the fast trainer, Slurm launcher and upstream MetaMotivo loss. The trainer places the learner and replay on one CUDA device. The FB and backward orthonormality losses use pairwise terms across the full batch, so averaging gradients from four independent local losses changes the objective.
+
+**Deliverables:** Feasibility findings and launch blocker recorded at write-up time.
+
+**Validation:** Source inspection only. No jobs or benchmarks ran.
+
+**Unresolved work:** Implement and validate a distributed learner that retains the cross-device pairs, then measure four-GPU throughput against the compiled baseline before using it for production training.
+
+**Related experiment:** [E068](experiment_logbook.md#e068) provides the single-GPU throughput baseline.
 
 <a id="a026"></a>
 
