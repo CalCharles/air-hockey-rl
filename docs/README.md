@@ -1,6 +1,8 @@
 # Repository reference
 
-Last inspected: 2026-10-21. These are compact working notes for future coding sessions, created at the user's request. The existing detailed documentation remains in [`notes/docs/`](../notes/docs/index.md); this directory does not replace it.
+**S2 sustained juggling · 2026-12-29 · Complete.** All 15 target runs and three proxy controls finished evaluation. Across the five S2 simulators, averaging checkpoints raised 500-second rally survival from 17.6% (264/1,500) to 55.2% (828/1,500). Only 1 of 300 rallies on S2_0 and 27 of 300 on S2_3 lasted the full 500 seconds. See the [per-target results and survival curves](../notes/scratch/experiments/2026-12-29_05-11_s2-sustained-oracle.md).
+
+The initial repository review took place on 2026-10-21. These compact working notes complement the [detailed documentation](../notes/docs/index.md).
 
 Read in this order:
 
@@ -9,6 +11,7 @@ Read in this order:
 3. [Caveats and research context](caveats.md): documentation drift, recent investigations, and constraints that are easy to miss.
 4. [Sustained juggling](../notes/docs/training/sustained-juggling.md): continuing-task fixes, transfer-aware recipes, running GPU campaign, and monitoring commands added after the initial repository review.
 5. [Clean juggling iterations](juggling-iterations.md): branch, hypotheses, adaptive experiments, GIFs, and monitoring for the subsequent clean-sensor benchmark.
+6. [S2 sustained juggling oracle](s2-sustained-oracle.md) gives the cap-7,000 transfer recipe, per-target training commands and delayed evaluation protocol.
 
 The project trains policies in Box2D for a physical UR5 air-hockey robot. Juggling is the central task; reaching, touching, puck velocity, and sparse puck-goal tasks provide other benchmarks. The main learning stack is TD3 with transformed Bellman targets, scalar-output critics, prioritized replay, and optional domain randomization, residual learning, CQL, or HER. RMA provides a separate adaptation baseline.
 
