@@ -1,0 +1,14 @@
+# Research documentation
+
+Use [CLAUDE.md](CLAUDE.md) for project context and the [dated experiment note convention](notes/scratch/experiments/README.md) for the existing research archive.
+
+## Maintaining the logbooks
+
+- For “update log books” and spelling variants, inspect the recent conversation, commits, changes and saved artifacts. Record new substantive agent work in the [agent logbook](docs/agent_logbook.md). A general update alone does not authorize a new experiment entry, commit, push or run.
+- A request to log an experiment or equivalent wording authorizes adding and validating the [experiment entry](docs/experiment_logbook.md), committing the relevant documentation and supporting files, and pushing the current branch to its upstream. Verify the remote commit and report its hash. Respect any explicit limits. Logbook maintenance alone does not authorize running experiments.
+- Use permanent, independent, sequential IDs for experiments and tasks. Keep entries and tables of contents newest first. Use a stable anchor such as `<a id="e095"></a>` and a heading of the form `## E095 — YYYY-MM-DD HH:MM:SS ±HH:MM — Title`. Use America/Chicago time and numeric offsets. Label recording milestones, historical reconstructions and unknown timings explicitly.
+- Open each entry with a one-sentence finding or task summary. Record scope, status, methods, artifacts, limitations and checks. Distinguish planned, running, completed, failed and interrupted work. Include negative results. Cross-link related entries and preserve history with dated updates or corrections.
+- Include a representative figure with a relative Markdown image link, meaningful alt text and a short interpretation in every experiment entry where a plot exists. Otherwise say why no plot is available. Give the source and creation date for new plots of saved results. Link to data, configs, checkpoints and reproduction commands. Put longer methods and tables under `docs/experiments/` and link existing dated notes.
+- End each agent entry with a handoff. Give the last verified state, blockers, open decisions and first concrete next action, or say the task is complete. Include the working directory, branch, relevant commits, uncommitted work, job IDs, checkpoint paths and exact check or resume command where relevant.
+- Before resuming, read the latest related entries in both logs and any later corrections. Check the working tree, jobs and saved outputs before repeating work.
+- When merging logbooks, compare both sides with their common ancestor. Keep distinct records and combine duplicates without losing evidence. Keep target-branch IDs stable. Give conflicting incoming records the next unused IDs in their respective logs and update headings, anchors and links. Sort by UTC time with descending ID as a tiebreaker. Rebuild each table of contents, then check links, images, ordering, coverage and unique anchors.

@@ -1,0 +1,74 @@
+[
+  {
+    "host": "slurm-p001",
+    "threads": 1,
+    "arm": "frozen",
+    "actor_sha256": "9f4ed491d81cc86f1fa647d9c0191f906fbfcf9c35d1e4d549449b127b8164ed",
+    "n": 1024,
+    "ms50": 0.983432,
+    "ms95": 1.32304615,
+    "ms99": 1.3967787,
+    "worst": 2.974462,
+    "outside50": 0
+  },
+  {
+    "host": "slurm-p001",
+    "threads": 1,
+    "arm": "calibrate/goal",
+    "actor_sha256": "13f545587e6bad568db163e42e67f007c95c519a5d6130c7a3d71c85750f777f",
+    "n": 1024,
+    "ms50": 5.120675,
+    "ms95": 5.3963208499999995,
+    "ms99": 5.699417929999999,
+    "worst": 7.6459079999999995,
+    "outside50": 0
+  },
+  {
+    "host": "slurm-p001",
+    "threads": 1,
+    "arm": "calibrate/residual",
+    "actor_sha256": "9e1105bf0a6fa6196eeafdcc7b9621b04b6aeee22ce56a07a885a42dbf35889d",
+    "n": 1024,
+    "ms50": 1.714635,
+    "ms95": 1.81468265,
+    "ms99": 1.8849000699999998,
+    "worst": 1.9959339999999999,
+    "outside50": 0
+  },
+  {
+    "host": "slurm-p001",
+    "threads": 1,
+    "arm": "calibrate/hybrid",
+    "actor_sha256": "3b1196529cfcee68de2e9dcc1d8628cc4cb41d06073bc20b8f4de8dac0f2f519",
+    "n": 1024,
+    "ms50": 5.1054105,
+    "ms95": 5.3423833499999995,
+    "ms99": 5.479029799999999,
+    "worst": 6.042672,
+    "outside50": 0
+  },
+  {
+    "host": "slurm-p001",
+    "threads": 1,
+    "arm": "calibrate/tracker",
+    "actor_sha256": "ad090f72ece9b97de7c410cf02505cbb4a1a6be9b16cec1033c60a94c253d4b0",
+    "n": 1024,
+    "ms50": 0.229789,
+    "ms95": 0.24426749999999997,
+    "ms99": 0.29231746999999997,
+    "worst": 0.465949,
+    "outside50": 0
+  },
+  {
+    "host": "slurm-p001",
+    "threads": 1,
+    "arm": "forecast/hybrid",
+    "actor_sha256": "ae5208d69eb04d4af733d7664e273f05899fadc45f52fedc8b16deed46b69e62",
+    "n": 1024,
+    "ms50": 1.9471545,
+    "ms95": 2.1226165,
+    "ms99": 2.1881988999999997,
+    "worst": 2.442673,
+    "outside50": 0
+  }
+]

@@ -6,6 +6,8 @@ Reinforcement learning for a physical air-hockey robot (UR5 arm + paddle). The a
 
 Project context for agents and humans: [`CLAUDE.md`](CLAUDE.md). Formal documentation: [`notes/docs/index.md`](notes/docs/index.md).
 
+See the [experiment logbook](docs/experiment_logbook.md) for results and the [agent logbook](docs/agent_logbook.md) for changes, checks and handoffs.
+
 ## Repo layout
 
 ```

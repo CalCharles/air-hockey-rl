@@ -1,0 +1,14 @@
+{
+  "splits": [
+    "s2",
+    "proxy",
+    "new"
+  ],
+  "adaptations": 537,
+  "training_steps": 21480000,
+  "evaluation_cells": 581,
+  "evaluation_episodes": 261632,
+  "screening_episodes": 49248,
+  "long_episodes": 9984,
+  "population_episodes": 36864
+}

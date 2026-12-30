@@ -1,0 +1,66 @@
+{
+  "description": "Five independent draws from the ID ranges in targets.json, used with the noisy settings. Python random.Random.uniform in file order.",
+  "seed": 20261230,
+  "targets": {
+    "new_0": {
+      "paddle_density": 3210.5210950415194,
+      "puck_damping": 0.11220084291808813,
+      "gravity": -0.7171254050852458,
+      "side_wall_restitution": 0.8753377085232692,
+      "end_wall_restitution": 0.5086599217523884,
+      "puck_restitution": 1.2239134490784025,
+      "pid_kp": 9791.22322053184,
+      "pid_ki": 1903.9156455727903,
+      "paddle_damping": 14.313244024010347,
+      "puck_density": 3039.3804147505143
+    },
+    "new_1": {
+      "paddle_density": 2753.409507123691,
+      "puck_damping": 0.11948119560896905,
+      "gravity": -0.6575251387959355,
+      "side_wall_restitution": 0.8568224712400754,
+      "end_wall_restitution": 0.525575924080322,
+      "puck_restitution": 1.4767030637608194,
+      "pid_kp": 8396.68073016305,
+      "pid_ki": 2179.7287130661502,
+      "paddle_damping": 14.549889141922034,
+      "puck_density": 3139.1106267132145
+    },
+    "new_2": {
+      "paddle_density": 3154.6582670606067,
+      "puck_damping": 0.11785820695763029,
+      "gravity": -0.6375167187214593,
+      "side_wall_restitution": 0.8234818696051946,
+      "end_wall_restitution": 0.5267058540660875,
+      "puck_restitution": 1.4328012374731038,
+      "pid_kp": 7756.4370163171725,
+      "pid_ki": 1699.2066994983193,
+      "paddle_damping": 13.750072225581878,
+      "puck_density": 3384.303785466388
+    },
+    "new_3": {
+      "paddle_density": 2644.2942817638395,
+      "puck_damping": 0.10283080077469849,
+      "gravity": -0.7610116745355018,
+      "side_wall_restitution": 0.7559447183733703,
+      "end_wall_restitution": 0.6268187704241758,
+      "puck_restitution": 1.1889491578658913,
+      "pid_kp": 8309.876185524517,
+      "pid_ki": 1894.2884574606815,
+      "paddle_damping": 14.401540867076593,
+      "puck_density": 2973.643236251283
+    },
+    "new_4": {
+      "paddle_density": 2778.1977616642403,
+      "puck_damping": 0.09387303075519658,
+      "gravity": -0.7853150344729911,
+      "side_wall_restitution": 0.8548733908989142,
+      "end_wall_restitution": 0.5742151402032469,
+      "puck_restitution": 1.4523591985959012,
+      "pid_kp": 8481.13152491259,
+      "pid_ki": 2192.681575320862,
+      "paddle_damping": 13.377072522990403,
+      "puck_density": 3383.8935991162243
+    }
+  }
+}

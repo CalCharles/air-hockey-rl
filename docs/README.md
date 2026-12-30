@@ -1,5 +1,9 @@
 # Repository reference
 
+The [experiment logbook](experiment_logbook.md) links each study to its methods, figures and data. The [agent logbook](agent_logbook.md) records the work and how to resume it.
+
+**CRL dynamics adaptation · 2026-12-30 · Complete.** A two-step forecast fitted on 5,000 transitions improved frozen CRL on all ten randomized simulators. On the calibrated simulator it increased hits without improving the score. See [E095](experiment_logbook.md#e095) for the paired comparison.
+
 **S2 sustained juggling · 2026-12-29 · Complete.** All 15 target runs and three proxy controls finished evaluation. Across the five S2 simulators, averaging checkpoints raised 500-second rally survival from 17.6% (264/1,500) to 55.2% (828/1,500). Only 1 of 300 rallies on S2_0 and 27 of 300 on S2_3 lasted the full 500 seconds. See the [per-target results and survival curves](../notes/scratch/experiments/2026-12-29_05-11_s2-sustained-oracle.md).
 
 The initial repository review took place on 2026-10-21. These compact working notes complement the [detailed documentation](../notes/docs/index.md).
