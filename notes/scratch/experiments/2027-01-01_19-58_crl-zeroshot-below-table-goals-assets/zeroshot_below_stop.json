@@ -1,0 +1,115 @@
+[
+ {
+  "label": "Upper specialist\non upper goals\n(reference)",
+  "role": "main",
+  "files": [
+   "/var/local/rohanp/crl_zeroshot/runs/upper_s0/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/upper_s1/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/upper_s2/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/upper_s3/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/upper_s4/final_eval.json"
+  ],
+  "stop": [
+   0.8928571428571429,
+   0.6959821428571429,
+   0.8428571428571429,
+   0.8714285714285714,
+   0.7691964285714286
+  ],
+  "hit10": [
+   0.9558035714285714,
+   0.9736607142857143,
+   0.9491071428571428,
+   0.9473214285714285,
+   0.9691964285714286
+  ]
+ },
+ {
+  "label": "Below specialist\non below goals\n(ceiling)",
+  "role": "main",
+  "files": [
+   "/var/local/rohanp/crl_zeroshot/runs/below_s0/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/below_s1/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/below_s2/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/below_s3/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/below_s4/final_eval.json"
+  ],
+  "stop": [
+   0.9357142857142857,
+   0.9638392857142857,
+   0.959375,
+   0.9477678571428572,
+   0.9441964285714286
+  ],
+  "hit10": [
+   0.9785714285714285,
+   0.9852678571428571,
+   0.9879464285714286,
+   0.9808035714285714,
+   0.9839285714285714
+  ]
+ },
+ {
+  "label": "Upper specialist\non below goals\n(zero-shot)",
+  "role": "main",
+  "files": [
+   "/var/local/rohanp/crl_zeroshot/runs/eval_zs_s0/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/eval_zs_s1/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/eval_zs_s2/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/eval_zs_s3/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/eval_zs_s4/final_eval.json"
+  ],
+  "stop": [
+   0.9486607142857143,
+   0.59375,
+   0.9129464285714286,
+   0.9544642857142858,
+   0.37455357142857143
+  ],
+  "hit10": [
+   0.9790178571428572,
+   0.8294642857142858,
+   0.9638392857142857,
+   0.9727678571428572,
+   0.7825892857142858
+  ]
+ },
+ {
+  "label": "Upper specialist,\nupper goal commanded\n(goal-ignoring floor)",
+  "role": "floor",
+  "files": [
+   "/var/local/rohanp/crl_zeroshot/runs/eval_cmdup_s0/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/eval_cmdup_s1/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/eval_cmdup_s2/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/eval_cmdup_s3/final_eval.json",
+   "/var/local/rohanp/crl_zeroshot/runs/eval_cmdup_s4/final_eval.json"
+  ],
+  "stop": [
+   0.07366071428571429,
+   0.05625,
+   0.090625,
+   0.06696428571428571,
+   0.03571428571428571
+  ],
+  "hit10": [
+   0.7513392857142858,
+   0.6200892857142857,
+   0.7044642857142858,
+   0.7223214285714286,
+   0.5758928571428571
+  ]
+ },
+ {
+  "label": "Action 0\n(do-nothing floor)",
+  "role": "floor",
+  "files": [
+   "/var/local/rohanp/crl_zeroshot/runs/eval_zero/final_eval.json"
+  ],
+  "stop": [
+   0.0040178571428571425
+  ],
+  "hit10": [
+   0.246875
+  ]
+ }
+]

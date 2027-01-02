@@ -31,6 +31,13 @@ What is new (all behind config keys; ``context.source: none`` is the baseline ar
     ``final_groups`` picks the final-eval groups. ``checkpoint_every_rounds: 0`` saves only best_policy and
     final_policy. ``early_stop.min_delta`` (> 0) switches early stopping to a plateau rule on val_id hit10: the
     patience window restarts only when hit10 exceeds the value at the last restart by more than min_delta.
+  * Goal regions (2027-01-01, zero-shot experiment): ``goal_region: upper | below`` (train_jg0.GOAL_REGIONS) sets
+    the commanded goals of collection and, with ``eval_goals: uniform``, of evaluation (``eval_goal_count`` fixed
+    uniform goals); ``eval_distinct_launches: true`` gives each eval item its own launch seed; ``select_metric:
+    stop`` selects the best checkpoint and runs the plateau rule on val_id stop instead of hit10. Eval-only floors:
+    ``eval_policy: zero`` and ``eval_command_region``. ``train_goal_eval: true`` adds a train-performance curve
+    (group train_goals: the val_id env sets on goals commanded in the latest training round). All default to the
+    previous behaviour.
 
 Run:  .venv/bin/python -m scripts.goal_conditioned_rl.train_jg0_dr --config configs/crl/jg0_dr_context/<arm>.yaml \
           --seed 0 [--run-dir ...] [--set key=value ...]
@@ -60,7 +67,8 @@ def newest_frame(obs):
 
 
 # ---------------------------------------------------------------------------------------------------- env worker
-def env_worker(conn, worker_id, n_lanes, seed, sim_overrides, latency, max_timesteps, preroll_steps):
+def env_worker(conn, worker_id, n_lanes, seed, sim_overrides, latency, max_timesteps, preroll_steps,
+               goal_region="upper"):
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
     import sys
 
@@ -89,7 +97,7 @@ def env_worker(conn, worker_id, n_lanes, seed, sim_overrides, latency, max_times
     obs = [None] * n
     last = np.zeros((n, ACTION_DIM), np.float32)
     goals = np.zeros((n, GOAL_DIM), np.float32)
-    goal_pool = None  # optional fixed set of commanded goals (adapt_jg0_dr.py); None = uniform upper half
+    goal_pool = None  # optional fixed set of commanded goals (adapt_jg0_dr.py); None = uniform over goal_region
     buf = [None] * n
     done_eps, stats = [], []
     track = np.zeros((n, 2))
@@ -98,7 +106,8 @@ def env_worker(conn, worker_id, n_lanes, seed, sim_overrides, latency, max_times
         o, _ = envs[i].reset(seed=int(rng.integers(2**31)))
         obs[i] = o
         last[i] = 0.0
-        goals[i] = sample_goals(rng, 1)[0] if goal_pool is None else goal_pool[rng.integers(len(goal_pool))]
+        goals[i] = (sample_goals(rng, 1, goal_region)[0] if goal_pool is None
+                    else goal_pool[rng.integers(len(goal_pool))])
         buf[i] = ([], [], [])
         track[i] = (np.inf, 0.0)
 
@@ -106,7 +115,8 @@ def env_worker(conn, worker_id, n_lanes, seed, sim_overrides, latency, max_times
         s, a, g = buf[i]
         if s:
             done_eps.append((np.stack(s), np.stack(a), np.stack(g), i))
-            stats.append((len(s), float(track[i, 0]), float(track[i, 1]), bool(terminated)))
+            stats.append((len(s), float(track[i, 0]), float(track[i, 1]), bool(terminated),
+                          tuple(float(v) for v in goals[i])))  # [4] = the episode's commanded goal
         buf[i] = None
 
     def states():
@@ -238,14 +248,15 @@ def env_worker(conn, worker_id, n_lanes, seed, sim_overrides, latency, max_times
 
 
 class EnvPool:
-    def __init__(self, n_workers, lanes, seed, sim_overrides, latency, max_timesteps, preroll_steps):
+    def __init__(self, n_workers, lanes, seed, sim_overrides, latency, max_timesteps, preroll_steps,
+                 goal_region="upper"):
         ctx = mp.get_context("spawn")
         self.groups = np.array_split(np.arange(lanes), n_workers)
         self.conns, self.procs = [], []
         for w, ids in enumerate(self.groups):
             a, b = ctx.Pipe()
             p = ctx.Process(target=env_worker, args=(b, w, len(ids), seed, sim_overrides, latency, max_timesteps,
-                                                     preroll_steps), daemon=True)
+                                                     preroll_steps, goal_region), daemon=True)
             p.start()
             self.conns.append(a)
             self.procs.append(p)
@@ -369,7 +380,7 @@ def main():
     from scripts.goal_conditioned_rl.context_encoder import ContextModel, delta_inv_scale
     from scripts.goal_conditioned_rl.crl_env import load_sim_config
     from scripts.goal_conditioned_rl.dr_params import DRSpace
-    from scripts.goal_conditioned_rl.train_jg0 import lattice_goals
+    from scripts.goal_conditioned_rl.train_jg0 import lattice_goals, sample_goals
 
     total = int(cfg["total_steps"])
     lanes, R = int(cfg["lanes"]), int(cfg["round_steps"])
@@ -575,20 +586,48 @@ def main():
         return oracle_table
 
     # ------------------------------------------------------------------------------------------------ eval
-    lattice = lattice_goals(int(cfg.get("lattice_rows", 5)), int(cfg.get("lattice_cols", 7)))
+    # eval goals: the 5 x 7 lattice over the upper half (default), or ``eval_goals: uniform``: ``eval_goal_count``
+    # goals drawn uniformly over ``goal_region`` with a fixed seed (the same set for every run and seed).
+    # ``eval_distinct_launches: true`` gives every (set, launch, goal) item its own launch seed; by default every
+    # item of launch l starts from launch seed 900_000 + l, so e.g. the 64 near-identical test_id copies of a
+    # specialist's target replay one initial condition per goal.
+    goal_region = str(cfg.get("goal_region", "upper"))
+    if str(cfg.get("eval_goals", "lattice")) == "uniform":
+        lattice = sample_goals(np.random.default_rng(int(cfg.get("eval_goal_seed", 20270101))),
+                               int(cfg.get("eval_goal_count", 35)), goal_region)
+    else:
+        assert goal_region == "upper", "the lattice covers the upper half only: use eval_goals: uniform"
+        lattice = lattice_goals(int(cfg.get("lattice_rows", 5)), int(cfg.get("lattice_cols", 7)))
+    distinct_launches = bool(cfg.get("eval_distinct_launches", False))
+    # checkpoint selection / plateau metric: hit10 (default) or stop (within 10 cm AND speed < 0.10 m/s)
+    select_metric = str(cfg.get("select_metric", "hit10"))
+    assert select_metric in ("hit10", "stop")
+    # eval-only floors (use with init_policy, total_steps: 0): eval_policy: zero (do-nothing), or
+    # eval_command_region: upper (the policy is commanded a goal from that region; success is scored on the item's
+    # goal from goal_region)
+    eval_policy = str(cfg.get("eval_policy", "learner"))
+    eval_command_region = cfg.get("eval_command_region") or None
     eval_h = int(cfg.get("eval_horizon", 600))
     n_q = int(cfg.get("eval_queries", 128))
     group_seed = dict(val_id=1, test_id=2, ood_all=3, ood_axis=4, nominal=5, targets=6, train_envs=7, s1_id=8,
-                      s1_ood=9, s2=10)
+                      s1_ood=9, s2=10, train_goals=11)
+    # ``train_goal_eval: true``: every periodic eval also runs the val_id env sets on ``eval_goal_count`` goals drawn
+    # from the goals COMMANDED in the latest training round (group train_goals = the train-performance curve);
+    # val_id keeps the fixed pre-drawn goals (the validation curve, identical for every seed).
+    train_goal_eval = bool(cfg.get("train_goal_eval", False))
+    goal_sets = {}  # group -> goals overriding ``lattice`` in make_items
 
     def make_items(group, values, launches):
         items, meta = [], []
+        G = goal_sets.get(group, lattice)
         for si, v in enumerate(values):
             pd = space.as_dicts(v)[0]
             for l in range(launches):
                 pre_seed = 500_000 + 10_000 * group_seed[group] + 10 * si + l
-                for gi, g in enumerate(lattice):
-                    items.append((g, 900_000 + l, pd, pre_seed))
+                for gi, g in enumerate(G):
+                    ls = (10_000_000 * group_seed[group] + 10_000 * (100 * si + l) + gi  # l < 100, goals < 10^4
+                          if distinct_launches else 900_000 + l)
+                    items.append((g, ls, pd, pre_seed))
                     meta.append((si, l, gi))
         return items, np.array(meta)
 
@@ -605,6 +644,12 @@ def main():
         owners = np.array(owners)
         rel_all = np.array([space.rel([it[2][k] for k in space.names]) for it in items])
         act = lambda o, g: np.asarray(learner.sample_actions(jnp.asarray(o), jnp.asarray(g)))
+        if eval_policy == "zero":  # do-nothing floor: action 0 = hold the current PID target
+            act = lambda o, g: np.zeros((len(o), ACTION_DIM), np.float32)
+        elif eval_command_region:  # goal-ignoring floor: command a goal from another region, score the item's goal
+            cmd_goals = sample_goals(np.random.default_rng([int(cfg.get("eval_goal_seed", 20270101)), 17]),
+                                     len(items), eval_command_region)
+            act = lambda o, g: np.asarray(learner.sample_actions(jnp.asarray(o), jnp.asarray(cmd_goals)))
         res = pool_.evaluate(lambda pre: lane_context(pre["s"], pre["a"], pre["sn"], rel_all), act, items, eval_h,
                              n_q)
         if cm is not None:  # per group: own-h vs another set's h (items are set-major within a group)
@@ -654,7 +699,7 @@ def main():
 
     # ------------------------------------------------------------------------------------------------ setup
     pool = EnvPool(int(cfg.get("env_workers", 12)), lanes, a.seed, cfg.get("sim_overrides"),
-                   int(cfg.get("action_latency", 0)), int(cfg.get("max_timesteps", 7000)), T)
+                   int(cfg.get("action_latency", 0)), int(cfg.get("max_timesteps", 7000)), T, goal_region)
     lane_ids = jnp.arange(lanes, dtype=jnp.int32)
     key = jax.random.PRNGKey(a.seed + 12345)
     rng = np.random.default_rng([a.seed, 99])
@@ -697,6 +742,7 @@ def main():
                                                                   zip(space.names, r2)})
 
     rnd, steps, best, plateau = 0, 0, None, None
+    recent_goals = None
     t_start = time.time()
     while steps < total:
         t0 = time.time()
@@ -774,6 +820,7 @@ def main():
 
         lens = np.array([x[0] for x in stats])
         mind = np.array([x[1] for x in stats])
+        recent_goals = np.array([x[4] for x in stats], np.float32)  # commanded goals of this round's episodes
         rec = dict(round=rnd, steps=steps, episodes=len(stats), ep_len=float(lens.mean()),
                    drop_frac=float(np.mean([x[3] for x in stats])), collect_hit10=float(np.mean(mind < RADIUS)),
                    collect_stop=float(np.mean([x[2] for x in stats])), random=random_round,
@@ -801,6 +848,11 @@ def main():
         if rnd % int(cfg.get("eval_every_rounds", 4)) == 0 or steps >= total:
             te = time.time()
             out, _, res = run_eval_split(val_groups, val_launches, "val")
+            if train_goal_eval and recent_goals is not None:
+                pick = np.random.default_rng([a.seed, 11, rnd]).choice(len(recent_goals), len(lattice), replace=False)
+                goal_sets["train_goals"] = recent_goals[pick]
+                out_tr, _, _ = run_eval({"train_goals": sets["val_id"]}, 1, "train")
+                out.update(out_tr)
             if probe is None and cm is not None:  # first launch of each val set's first goal -> fixed probe contexts
                 nv = len(sets["val_id"])
                 first = np.arange(nv) * len(lattice)
@@ -808,15 +860,16 @@ def main():
             ev = dict(eval=True, round=rnd, steps=steps, seconds=round(time.time() - te, 1),
                       **{f"{gk}_{mk}": v for gk, gv in out.items() for mk, v in gv.items()})
             emit(ev)
-            score = (out["val_id"]["hit10"], -out["val_id"]["min_dist"])
+            score = ((out["val_id"]["stop"], out["val_id"]["hit10"], -out["val_id"]["min_dist"])
+                     if select_metric == "stop" else (out["val_id"]["hit10"], -out["val_id"]["min_dist"]))
             if best is None or score > tuple(best["score"]):
                 best = dict(score=list(score), round=rnd, steps=steps, val_hit10=out["val_id"]["hit10"],
-                            ood_hit10=out.get("ood_all", {}).get("hit10"))
+                            val_stop=out["val_id"]["stop"], ood_hit10=out.get("ood_all", {}).get("hit10"))
                 save_ckpt("best_policy")
                 emit(dict(new_best=best))
             es = cfg.get("early_stop") or {}
             if es and float(es.get("min_delta", 0)) > 0:  # plateau rule with a renewing patience window
-                h10 = out["val_id"]["hit10"]
+                h10 = out["val_id"][select_metric]
                 if plateau is None or h10 > plateau["ref"] + float(es["min_delta"]):
                     plateau = dict(ref=h10, steps=steps)
                     emit(dict(plateau_reset=plateau))

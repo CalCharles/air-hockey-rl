@@ -1,0 +1,4 @@
+# Specialist with commanded goals over the upper region (see base.yaml).
+base: base.yaml
+name: zs25_upper
+goal_region: upper

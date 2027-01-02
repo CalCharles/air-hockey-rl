@@ -1,0 +1,4 @@
+# Specialist with commanded goals over the below region (see base.yaml).
+base: base.yaml
+name: zs_below
+goal_region: below

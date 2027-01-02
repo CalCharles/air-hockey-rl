@@ -1,0 +1,62 @@
+# Zero-shot below-table goals (2027-01-01; note notes/scratch/experiments/2027-01-01_19-58_crl-zeroshot-below-table-goals.md).
+# = configs/crl/sim2sim_spec/specialist.yaml (baseline CRL, one environment, plateau stop) fixed to the clean-sim
+# s1_id_0 target (configs/crl/sim2sim/targets.json), plus: uniform eval goals over the run's goal_region (35 fixed
+# goals, own launch seed per item) and checkpoint selection / plateau rule on val_id stop (within 10 cm AND speed
+# < 0.10 m/s). upper.yaml / below.yaml set the commanded-goal region (scripts/goal_conditioned_rl/train_jg0.py
+# GOAL_REGIONS). Zero-shot eval of an upper policy on below goals: below.yaml with init_policy + total_steps 0.
+name: zs_base
+total_steps: 40000000
+lanes: 500
+round_steps: 1000
+updates_per_round: 2000
+update_chunk: 125
+batch_size: 2048
+gamma: 0.99
+replay_size: 1000000
+jg0_overrides: {}
+action_latency: 0
+max_timesteps: 7000
+sim_overrides:
+  hist_len: 1
+  puck_noise: false
+  paddle_density: 3224.120038681567
+  puck_damping: 0.10211798120829571
+  gravity: -0.762726216629943
+  side_wall_restitution: 0.7772369859736541
+  end_wall_restitution: 0.525352458605975
+  puck_restitution: 1.1818911720398135
+  pid_kp: 8346.479042755493
+  pid_ki: 2085.963046646797
+  paddle_damping: 14.130091130969344
+  puck_density: 2570.5676472788095
+eval_every_rounds: 2
+eval_horizon: 600
+lattice_rows: 5
+lattice_cols: 7
+checkpoint_every_rounds: 0
+env_workers: 14
+matmul_precision: high
+dr:
+  scale: 1.0e-06
+  excluded_fraction: 0.15
+preroll_steps: 100
+preroll_in_replay: false
+val_ood_sets: 0
+final_launches: 1
+eval_queries: 128
+context:
+  source: none
+  condition: critic
+  encoder: {}
+early_stop:
+  min_steps: 4000000
+  patience_steps: 4000000
+  min_delta: 0.01
+final_groups:
+- test_id
+goal_region: upper
+eval_goals: uniform
+eval_goal_count: 35
+eval_goal_seed: 20270101
+eval_distinct_launches: true
+select_metric: stop

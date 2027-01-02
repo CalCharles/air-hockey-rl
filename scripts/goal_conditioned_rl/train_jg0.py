@@ -50,11 +50,24 @@ PUCK_R = 0.03175
 
 
 # ---------------------------------------------------------------------------------------------------------- goals
-def sample_goals(rng, n):
-    """(x, y, 0, 0), (x, y) uniform over the upper half (x in [top, 0]) one puck radius from the walls."""
+# Commanded-goal regions (env frame, x along the table, top = negative). "upper" = the upper half one puck radius
+# from the walls (the original goals). "below" = the centre line down to the midpoint of the paddle centre's
+# reachable x-range (0.5059..0.8859 m, measured in the sim = the config workspace), used for the zero-shot
+# experiment of 2027-01-01 (figures: /var/local/rohanp/crl_zeroshot/region_figures/).
+PADDLE_REACH_MID_X = 0.5 * (0.5059 + 0.8859)
+GOAL_REGIONS = {
+    "upper": ((TABLE_X_TOP + PUCK_R, 0.0), (-TABLE_Y + PUCK_R, TABLE_Y - PUCK_R)),
+    "below": ((0.0, PADDLE_REACH_MID_X), (-TABLE_Y + PUCK_R, TABLE_Y - PUCK_R)),
+}
+
+
+def sample_goals(rng, n, region="upper"):
+    """(x, y, 0, 0), (x, y) uniform over a GOAL_REGIONS region (default: the upper half one puck radius from the
+    walls, x in [top, 0])."""
+    (x0, x1), (y0, y1) = GOAL_REGIONS[region]
     g = np.zeros((n, GOAL_DIM), np.float32)
-    g[:, 0] = rng.uniform(TABLE_X_TOP + PUCK_R, 0.0, n)
-    g[:, 1] = rng.uniform(-TABLE_Y + PUCK_R, TABLE_Y - PUCK_R, n)
+    g[:, 0] = rng.uniform(x0, x1, n)
+    g[:, 1] = rng.uniform(y0, y1, n)
     return g
 
 
